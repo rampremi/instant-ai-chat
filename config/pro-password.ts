@@ -9,7 +9,7 @@
 // client bundle.
 // ============================================================
 
-export const PRO_PASSWORD = "rampremi-pro-2026";
+export const PRO_PASSWORD = "aradhya";
 export const PRO_COOLDOWN_MS = 10_000;
 export const FREE_COOLDOWN_MS = 30_000;
 export const DAILY_LIMIT = 100;
