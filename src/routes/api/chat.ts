@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { fallbackChain, isChatCapable } from "@/lib/nvidia";
 
 type RateState = { lastAt: number; dayStart: number; dayCount: number };
 const RATE = new Map<string, RateState>();
@@ -50,8 +51,12 @@ export const Route = createFileRoute("/api/chat")({
     handlers: {
       POST: async ({ request }) => {
         const key = process.env.NVIDIA_API_KEY;
-        if (!key) {
-          return Response.json({ error: "Server misconfigured" }, { status: 500 });
+        if (!key || key.length < 10) {
+          console.error("[chat] NVIDIA_API_KEY missing or invalid");
+          return Response.json(
+            { error: "AI service is not configured. Please contact the site owner." },
+            { status: 503 },
+          );
         }
 
         let body: { model?: string; messages?: Array<{ role: string; content: string }> };
@@ -71,41 +76,75 @@ export const Route = createFileRoute("/api/chat")({
           return Response.json({ error: rate.message }, { status: rate.status });
         }
 
-        try {
-          const res = await fetch("https://integrate.api.nvidia.com/v1/chat/completions", {
-            method: "POST",
-            headers: {
-              "Content-Type": "application/json",
-              Authorization: `Bearer ${key}`,
-            },
-            body: JSON.stringify({
-              model: body.model,
-              messages: body.messages,
-              temperature: 0.7,
-              max_tokens: 1024,
-              stream: false,
-            }),
-          });
+        const requested = isChatCapable(body.model) ? body.model : "meta/llama-3.3-70b-instruct";
+        const candidates = [requested, ...fallbackChain(requested)];
+        let lastStatus = 0;
+        let lastText = "";
 
-          if (!res.ok) {
-            const text = await res.text();
-            return Response.json(
-              { error: `Model error (${res.status}): ${text.slice(0, 300)}` },
-              { status: res.status },
-            );
+        for (const model of candidates) {
+          // Retry each model up to 2 times on transient (5xx / network) errors.
+          for (let attempt = 0; attempt < 2; attempt++) {
+            try {
+              const res = await fetch(
+                "https://integrate.api.nvidia.com/v1/chat/completions",
+                {
+                  method: "POST",
+                  headers: {
+                    "Content-Type": "application/json",
+                    Authorization: `Bearer ${key}`,
+                    Accept: "application/json",
+                  },
+                  body: JSON.stringify({
+                    model,
+                    messages: body.messages,
+                    temperature: 0.7,
+                    max_tokens: 1024,
+                    stream: false,
+                  }),
+                },
+              );
+
+              if (res.ok) {
+                const json = (await res.json()) as {
+                  choices?: Array<{ message?: { content?: string } }>;
+                };
+                const content = json.choices?.[0]?.message?.content ?? "";
+                return Response.json({ content, model });
+              }
+
+              lastStatus = res.status;
+              lastText = await res.text().catch(() => "");
+              console.error(`[chat] ${model} attempt ${attempt} -> ${res.status}`, lastText.slice(0, 300));
+
+              // 401/403 -> key problem, no point retrying or falling back.
+              if (res.status === 401 || res.status === 403) {
+                return Response.json(
+                  { error: "AI service authentication failed. Please contact the site owner." },
+                  { status: 502 },
+                );
+              }
+              // 404 / 400 -> model unavailable, try next candidate.
+              if (res.status === 404 || res.status === 400) break;
+              // 429 upstream -> try next candidate immediately.
+              if (res.status === 429) break;
+              // 5xx -> brief backoff then retry same model.
+              await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+            } catch (err) {
+              lastStatus = 0;
+              lastText = err instanceof Error ? err.message : String(err);
+              console.error(`[chat] ${model} network error`, lastText);
+              await new Promise((r) => setTimeout(r, 400 * (attempt + 1)));
+            }
           }
-
-          const json = (await res.json()) as {
-            choices?: Array<{ message?: { content?: string } }>;
-          };
-          const content = json.choices?.[0]?.message?.content ?? "";
-          return Response.json({ content });
-        } catch (err) {
-          return Response.json(
-            { error: err instanceof Error ? err.message : "Upstream request failed" },
-            { status: 502 },
-          );
         }
+
+        const friendly =
+          lastStatus === 429
+            ? "The AI service is busy right now. Please try again in a moment."
+            : lastStatus === 0
+              ? "Couldn't reach the AI service. Please try again."
+              : "All models are temporarily unavailable. Please try again shortly.";
+        return Response.json({ error: friendly }, { status: 502 });
       },
     },
   },
