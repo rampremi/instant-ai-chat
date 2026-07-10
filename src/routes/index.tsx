@@ -1,5 +1,18 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import {
+  Mic,
+  MicOff,
+  Send,
+  Sun,
+  Moon,
+  Plus,
+  Menu,
+  X,
+  Sparkle,
+  ExternalLink,
+  Cpu,
+} from "lucide-react";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -12,7 +25,9 @@ const FALLBACK_MODEL = "meta/llama-3.1-8b-instruct";
 function useTheme() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
   useEffect(() => {
-    const saved = (localStorage.getItem("theme") as "light" | "dark" | null) ?? "light";
+    const saved =
+      (localStorage.getItem("theme") as "light" | "dark" | null) ??
+      (window.matchMedia?.("(prefers-color-scheme: dark)").matches ? "dark" : "light");
     setTheme(saved);
   }, []);
   useEffect(() => {
@@ -20,6 +35,13 @@ function useTheme() {
     localStorage.setItem("theme", theme);
   }, [theme]);
   return { theme, toggle: () => setTheme((t) => (t === "dark" ? "light" : "dark")) };
+}
+
+function prettyModel(id: string): string {
+  const tail = id.includes("/") ? id.split("/").slice(1).join("/") : id;
+  return tail
+    .replace(/[-_]/g, " ")
+    .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
 function ChatPage() {
@@ -31,7 +53,9 @@ function ChatPage() {
   const [loading, setLoading] = useState(false);
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
+  const [sidebarOpen, setSidebarOpen] = useState(false);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<any>(null);
 
   useEffect(() => {
@@ -51,6 +75,13 @@ function ChatPage() {
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
   }, [messages, loading]);
+
+  useEffect(() => {
+    const el = textareaRef.current;
+    if (!el) return;
+    el.style.height = "auto";
+    el.style.height = Math.min(el.scrollHeight, 200) + "px";
+  }, [input]);
 
   const speechSupported = useMemo(() => {
     if (typeof window === "undefined") return false;
@@ -115,118 +146,294 @@ function ChatPage() {
     }
   };
 
+  const newChat = () => {
+    setMessages([]);
+    setInput("");
+    setError(null);
+    setSidebarOpen(false);
+  };
+
+  const suggestions = [
+    "Explain quantum entanglement like I'm 12",
+    "Draft a punchy product launch tweet",
+    "Refactor this Python loop to be idiomatic",
+    "Give me a 20-min HIIT workout, no equipment",
+  ];
+
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <header className="flex items-center justify-between border-b border-border px-4 py-3 sm:px-6">
-        <div className="text-sm font-medium">Free for Everyone</div>
-        <div className="flex items-center gap-2">
-          <button
-            onClick={toggle}
-            className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
-            aria-label="Toggle theme"
-          >
-            {theme === "dark" ? "Light" : "Dark"}
-          </button>
-          <a
-            href="https://nowaradhya.vercel.app/"
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-md border border-border px-3 py-1.5 text-xs hover:bg-accent"
-          >
-            About Developer
-          </a>
-        </div>
-      </header>
+    <div className="relative flex h-screen w-full overflow-hidden bg-background text-foreground">
+      {/* Ambient background glow */}
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-0 -z-10 opacity-60"
+        style={{
+          background:
+            "radial-gradient(60% 40% at 15% 10%, oklch(0.88 0.19 118 / 0.10), transparent 60%), radial-gradient(50% 40% at 90% 90%, oklch(0.7 0.15 200 / 0.08), transparent 60%)",
+        }}
+      />
 
-      <div className="mx-auto flex w-full max-w-3xl flex-1 flex-col px-4 py-4">
-        <div className="mb-3">
-          <select
-            value={model}
-            onChange={(e) => setModel(e.target.value)}
-            className="w-full rounded-md border border-border bg-background px-3 py-2 text-sm sm:w-auto"
-          >
-            {models.length === 0 && <option value="">Loading models…</option>}
-            {models.map((m) => (
-              <option key={m} value={m}>
-                {m}
-              </option>
-            ))}
-          </select>
-        </div>
-
-        <div
-          ref={scrollRef}
-          className="flex-1 space-y-3 overflow-y-auto rounded-md border border-border bg-card p-3"
-        >
-          {messages.length === 0 && (
-            <div className="flex h-full items-center justify-center text-sm text-muted-foreground">
-              Start a conversation.
+      {/* Sidebar */}
+      <aside
+        className={`fixed inset-y-0 left-0 z-40 flex w-72 flex-col border-r border-border bg-[var(--sidebar)] text-[var(--sidebar-foreground)] transition-transform duration-200 md:static md:translate-x-0 ${
+          sidebarOpen ? "translate-x-0" : "-translate-x-full"
+        }`}
+      >
+        <div className="flex items-center justify-between px-5 pt-5 pb-3">
+          <div className="flex items-center gap-2">
+            <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-accent text-primary-foreground shadow-glow">
+              <Sparkle className="h-4 w-4" strokeWidth={2.5} />
             </div>
-          )}
-          {messages.map((m, i) => (
-            <div
-              key={i}
-              className={
-                m.role === "user"
-                  ? "ml-auto max-w-[85%] rounded-md bg-primary px-3 py-2 text-sm text-primary-foreground"
-                  : "mr-auto max-w-[85%] whitespace-pre-wrap rounded-md bg-muted px-3 py-2 text-sm text-foreground"
-              }
-            >
-              {m.content}
+            <div className="leading-tight">
+              <div className="text-display text-sm font-semibold">Nova</div>
+              <div className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
+                Free · NVIDIA
+              </div>
             </div>
-          ))}
-          {loading && (
-            <div className="mr-auto max-w-[85%] rounded-md bg-muted px-3 py-2 text-sm text-muted-foreground">
-              Thinking…
-            </div>
-          )}
-        </div>
-
-        {error && (
-          <div className="mt-2 rounded-md border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-            {error}
           </div>
-        )}
+          <button
+            onClick={() => setSidebarOpen(false)}
+            className="rounded-md p-1.5 text-muted-foreground hover:bg-[var(--sidebar-accent)] md:hidden"
+            aria-label="Close menu"
+          >
+            <X className="h-4 w-4" />
+          </button>
+        </div>
 
-        <form onSubmit={send} className="mt-3 flex items-end gap-2">
-          <textarea
-            value={input}
-            onChange={(e) => setInput(e.target.value)}
-            onKeyDown={(e) => {
-              if (e.key === "Enter" && !e.shiftKey) {
-                e.preventDefault();
-                send(e as unknown as FormEvent);
-              }
-            }}
-            rows={1}
-            placeholder="Message…"
-            className="min-h-[42px] flex-1 resize-none rounded-md border border-border bg-background px-3 py-2 text-sm focus:outline-none focus:ring-2 focus:ring-ring"
-          />
+        <div className="px-4 pb-4">
           <button
-            type="button"
-            onClick={toggleMic}
-            className={`rounded-md border px-3 py-2 text-sm ${
-              listening
-                ? "border-destructive bg-destructive text-destructive-foreground"
-                : "border-border hover:bg-accent"
-            }`}
-            aria-label="Voice input"
-            title="Voice input"
+            onClick={newChat}
+            className="group flex w-full items-center justify-between rounded-xl border border-border bg-[var(--surface-elevated)] px-3.5 py-2.5 text-sm font-medium shadow-elegant transition hover:border-ring"
           >
-            {listening ? "●" : "🎤"}
+            <span className="flex items-center gap-2">
+              <Plus className="h-4 w-4" />
+              New chat
+            </span>
+            <kbd className="rounded border border-border bg-muted px-1.5 py-0.5 text-[10px] text-muted-foreground">
+              N
+            </kbd>
           </button>
-          <button
-            type="submit"
-            disabled={loading || !input.trim() || !model}
-            className="rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground disabled:opacity-50"
-          >
-            Send
-          </button>
-        </form>
-        <p className="mt-2 text-center text-xs text-muted-foreground">
-          Limits: 1 message / 30s and 100 / day per IP. No chat history is stored.
-        </p>
-      </div>
+        </div>
+
+        <div className="flex-1 overflow-y-auto px-4 scrollbar-thin">
+          <div className="mb-2 px-1 text-[10px] font-medium uppercase tracking-[0.15em] text-muted-foreground">
+            Model
+          </div>
+          <div className="rounded-xl border border-border bg-[var(--surface-elevated)] p-2">
+            <div className="flex items-center gap-2 px-2 pb-2 text-xs text-muted-foreground">
+              <Cpu className="h-3.5 w-3.5" />
+              <span>{models.length} available</span>
+            </div>
+            <select
+              value={model}
+              onChange={(e) => setModel(e.target.value)}
+              className="w-full cursor-pointer appearance-none rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
+            >
+              {models.length === 0 && <option value="">Loading…</option>}
+              {models.map((m) => (
+                <option key={m} value={m}>
+                  {prettyModel(m)}
+                </option>
+              ))}
+            </select>
+            {model && (
+              <div className="mt-2 px-2 text-[10px] text-muted-foreground/80 truncate" title={model}>
+                {model}
+              </div>
+            )}
+          </div>
+
+          <div className="mt-6 rounded-xl border border-border bg-[var(--surface-sunken)] p-3 text-xs text-muted-foreground">
+            <p className="text-foreground/90 font-medium mb-1">Privacy first</p>
+            <p className="leading-relaxed">
+              No login. No history. Every visit starts fresh.
+            </p>
+          </div>
+        </div>
+
+        <div className="border-t border-border p-4">
+          <div className="flex items-center justify-between">
+            <button
+              onClick={toggle}
+              className="flex items-center gap-2 rounded-lg border border-border px-2.5 py-1.5 text-xs font-medium hover:bg-[var(--sidebar-accent)]"
+              aria-label="Toggle theme"
+            >
+              {theme === "dark" ? <Sun className="h-3.5 w-3.5" /> : <Moon className="h-3.5 w-3.5" />}
+              {theme === "dark" ? "Light" : "Dark"}
+            </button>
+            <a
+              href="https://nowaradhya.vercel.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex items-center gap-1.5 rounded-lg px-2.5 py-1.5 text-xs font-medium text-muted-foreground hover:text-foreground"
+            >
+              Developer
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        </div>
+      </aside>
+
+      {/* Backdrop for mobile sidebar */}
+      {sidebarOpen && (
+        <div
+          onClick={() => setSidebarOpen(false)}
+          className="fixed inset-0 z-30 bg-black/40 backdrop-blur-sm md:hidden"
+        />
+      )}
+
+      {/* Main */}
+      <main className="flex min-w-0 flex-1 flex-col">
+        {/* Top bar */}
+        <header className="flex items-center justify-between border-b border-border/60 px-4 py-3 md:px-8">
+          <div className="flex items-center gap-3">
+            <button
+              onClick={() => setSidebarOpen(true)}
+              className="rounded-md p-1.5 text-muted-foreground hover:bg-muted md:hidden"
+              aria-label="Open menu"
+            >
+              <Menu className="h-5 w-5" />
+            </button>
+            <div className="flex items-center gap-2">
+              <span className="inline-flex h-1.5 w-1.5 rounded-full bg-accent shadow-[0_0_8px_currentColor]" />
+              <span className="text-xs font-medium tracking-wide text-muted-foreground">
+                Free for Everyone
+              </span>
+            </div>
+          </div>
+          <div className="hidden items-center gap-2 md:flex">
+            <a
+              href="https://nowaradhya.vercel.app/"
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
+            >
+              About Developer
+              <ExternalLink className="h-3 w-3" />
+            </a>
+          </div>
+        </header>
+
+        {/* Conversation */}
+        <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
+          <div className="mx-auto w-full max-w-3xl px-4 py-8 md:px-8">
+            {messages.length === 0 ? (
+              <div className="flex flex-col items-center pt-6 text-center md:pt-16">
+                <div className="mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-accent text-primary-foreground shadow-glow">
+                  <Sparkle className="h-6 w-6" strokeWidth={2.2} />
+                </div>
+                <h1 className="text-display text-3xl font-semibold md:text-4xl">
+                  What's on your mind?
+                </h1>
+                <p className="mt-3 max-w-md text-sm text-muted-foreground">
+                  Chat with state-of-the-art NVIDIA models. Free, private, no signup.
+                </p>
+
+                <div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
+                  {suggestions.map((s) => (
+                    <button
+                      key={s}
+                      onClick={() => setInput(s)}
+                      className="group rounded-xl border border-border bg-[var(--surface-elevated)] p-3.5 text-left text-sm text-foreground/90 shadow-elegant transition hover:border-ring hover:text-foreground"
+                    >
+                      {s}
+                    </button>
+                  ))}
+                </div>
+              </div>
+            ) : (
+              <div className="space-y-6 pb-4">
+                {messages.map((m, i) =>
+                  m.role === "user" ? (
+                    <div key={i} className="flex justify-end">
+                      <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
+                        {m.content}
+                      </div>
+                    </div>
+                  ) : (
+                    <div key={i} className="flex items-start gap-3">
+                      <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-accent text-primary-foreground">
+                        <Sparkle className="h-3.5 w-3.5" strokeWidth={2.5} />
+                      </div>
+                      <div className="prose-invert min-w-0 flex-1 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">
+                        {m.content}
+                      </div>
+                    </div>
+                  ),
+                )}
+                {loading && (
+                  <div className="flex items-start gap-3">
+                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-accent text-primary-foreground">
+                      <Sparkle className="h-3.5 w-3.5 animate-pulse" strokeWidth={2.5} />
+                    </div>
+                    <div className="flex items-center gap-1.5 pt-1.5">
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:-0.2s]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:-0.1s]" />
+                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70" />
+                    </div>
+                  </div>
+                )}
+              </div>
+            )}
+          </div>
+        </div>
+
+        {/* Composer */}
+        <div className="border-t border-border/60 bg-background/80 backdrop-blur">
+          <div className="mx-auto w-full max-w-3xl px-4 py-4 md:px-8">
+            {error && (
+              <div className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
+                {error}
+              </div>
+            )}
+            <form
+              onSubmit={send}
+              className="group relative flex items-end gap-2 rounded-2xl border border-border bg-[var(--surface-elevated)] p-2 shadow-elegant transition focus-within:border-ring focus-within:shadow-glow"
+            >
+              <textarea
+                ref={textareaRef}
+                value={input}
+                onChange={(e) => setInput(e.target.value)}
+                onKeyDown={(e) => {
+                  if (e.key === "Enter" && !e.shiftKey) {
+                    e.preventDefault();
+                    send(e as unknown as FormEvent);
+                  }
+                }}
+                rows={1}
+                placeholder="Ask Nova anything…"
+                className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none"
+              />
+              <div className="flex items-center gap-1.5 pr-1 pb-1">
+                <button
+                  type="button"
+                  onClick={toggleMic}
+                  disabled={!speechSupported}
+                  className={`grid h-9 w-9 place-items-center rounded-xl border transition ${
+                    listening
+                      ? "animate-pulse border-destructive bg-destructive text-destructive-foreground"
+                      : "border-border bg-background text-foreground hover:border-ring disabled:opacity-40"
+                  }`}
+                  aria-label="Voice input"
+                  title={speechSupported ? "Voice input" : "Not supported in this browser"}
+                >
+                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
+                </button>
+                <button
+                  type="submit"
+                  disabled={loading || !input.trim() || !model}
+                  className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                  aria-label="Send message"
+                >
+                  <Send className="h-4 w-4" />
+                </button>
+              </div>
+            </form>
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              1 message / 30s · 100 / day per IP · No data stored · Press Enter to send, Shift+Enter for new line
+            </p>
+          </div>
+        </div>
+      </main>
     </div>
   );
 }
