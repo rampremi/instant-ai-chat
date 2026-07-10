@@ -10,12 +10,18 @@
 
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
+import { Route as ApiProUnlockRouteImport } from './routes/api/pro-unlock'
 import { Route as ApiModelsRouteImport } from './routes/api/models'
 import { Route as ApiChatRouteImport } from './routes/api/chat'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
   path: '/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ApiProUnlockRoute = ApiProUnlockRouteImport.update({
+  id: '/api/pro-unlock',
+  path: '/api/pro-unlock',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ApiModelsRoute = ApiModelsRouteImport.update({
@@ -33,30 +39,34 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/api/models': typeof ApiModelsRoute
+  '/api/pro-unlock': typeof ApiProUnlockRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/api/models': typeof ApiModelsRoute
+  '/api/pro-unlock': typeof ApiProUnlockRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/api/chat': typeof ApiChatRoute
   '/api/models': typeof ApiModelsRoute
+  '/api/pro-unlock': typeof ApiProUnlockRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
-  fullPaths: '/' | '/api/chat' | '/api/models'
+  fullPaths: '/' | '/api/chat' | '/api/models' | '/api/pro-unlock'
   fileRoutesByTo: FileRoutesByTo
-  to: '/' | '/api/chat' | '/api/models'
-  id: '__root__' | '/' | '/api/chat' | '/api/models'
+  to: '/' | '/api/chat' | '/api/models' | '/api/pro-unlock'
+  id: '__root__' | '/' | '/api/chat' | '/api/models' | '/api/pro-unlock'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   ApiChatRoute: typeof ApiChatRoute
   ApiModelsRoute: typeof ApiModelsRoute
+  ApiProUnlockRoute: typeof ApiProUnlockRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -66,6 +76,13 @@ declare module '@tanstack/react-router' {
       path: '/'
       fullPath: '/'
       preLoaderRoute: typeof IndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/api/pro-unlock': {
+      id: '/api/pro-unlock'
+      path: '/api/pro-unlock'
+      fullPath: '/api/pro-unlock'
+      preLoaderRoute: typeof ApiProUnlockRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/api/models': {
@@ -89,6 +106,7 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   ApiChatRoute: ApiChatRoute,
   ApiModelsRoute: ApiModelsRoute,
+  ApiProUnlockRoute: ApiProUnlockRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
