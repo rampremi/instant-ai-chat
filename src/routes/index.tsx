@@ -11,6 +11,11 @@ import {
   X,
   ExternalLink,
   Cpu,
+  Lock,
+  Sparkles,
+  Zap,
+  Flame,
+  Mail,
 } from "lucide-react";
 import logoAsset from "@/assets/rampremi-logo.jpeg.asset.json";
 
@@ -21,6 +26,32 @@ export const Route = createFileRoute("/")({
 type Msg = { role: "user" | "assistant"; content: string };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
+const WHATSAPP_URL = "https://whatsapp.com/channel/0029VbCCEWvFcowGFmGJfB0h";
+const SUPPORT_EMAIL = "contactrampremi@gmail.com";
+const FREE_COOLDOWN_S = 30;
+const PRO_COOLDOWN_S = 10;
+
+type Tier = "viral" | "fast" | null;
+function tierFor(id: string): Tier {
+  const s = id.toLowerCase();
+  if (
+    /(llama-3\.3|nemotron-70b|nemotron-ultra|deepseek|qwen.*(72b|2\.5)|llama.*405b|mixtral-8x22b|gpt-oss|mistral-large)/.test(
+      s,
+    )
+  )
+    return "viral";
+  if (/(8b|7b|-mini|-small|flash|nano|-3b|-1b|phi-3)/.test(s)) return "fast";
+  return null;
+}
+function tierRank(t: Tier): number {
+  return t === "viral" ? 0 : t === "fast" ? 1 : 2;
+}
+function sortModels(list: string[]): string[] {
+  return [...list].sort((a, b) => {
+    const r = tierRank(tierFor(a)) - tierRank(tierFor(b));
+    return r !== 0 ? r : a.localeCompare(b);
+  });
+}
 
 function Logo({ className = "" }: { className?: string }) {
   return (
@@ -65,15 +96,49 @@ function ChatPage() {
   const [error, setError] = useState<string | null>(null);
   const [listening, setListening] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
+  const [isPro, setIsPro] = useState(false);
+  const [proPassword, setProPassword] = useState<string | null>(null);
+  const [showUnlock, setShowUnlock] = useState(false);
+  const [unlockPw, setUnlockPw] = useState("");
+  const [unlockError, setUnlockError] = useState<string | null>(null);
+  const [unlockBusy, setUnlockBusy] = useState(false);
+  const [cooldownEnd, setCooldownEnd] = useState(0);
+  const [nowTs, setNowTs] = useState(() => Date.now());
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<any>(null);
+
+  // Restore pro session + show gate on first visit of the session.
+  useEffect(() => {
+    try {
+      const savedPw = sessionStorage.getItem("rampremi:proPassword");
+      const savedPro = sessionStorage.getItem("rampremi:isPro") === "1";
+      const gateSeen = sessionStorage.getItem("rampremi:gateSeen") === "1";
+      if (savedPro && savedPw) {
+        setIsPro(true);
+        setProPassword(savedPw);
+      }
+      if (!gateSeen) setShowUnlock(true);
+    } catch {
+      setShowUnlock(true);
+    }
+  }, []);
+
+  // Ticking clock for the cooldown countdown.
+  useEffect(() => {
+    if (cooldownEnd <= Date.now()) return;
+    const id = setInterval(() => setNowTs(Date.now()), 500);
+    return () => clearInterval(id);
+  }, [cooldownEnd]);
+
+  const cooldownRemaining = Math.max(0, Math.ceil((cooldownEnd - nowTs) / 1000));
+  const currentCooldownS = isPro ? PRO_COOLDOWN_S : FREE_COOLDOWN_S;
 
   useEffect(() => {
     fetch("/api/models")
       .then((r) => r.json())
       .then((d: { models?: string[] }) => {
-        const list = d.models ?? [];
+        const list = sortModels(d.models ?? []);
         setModels(list);
         setModel(list[0] ?? FALLBACK_MODEL);
       })
@@ -129,6 +194,7 @@ function ChatPage() {
     e.preventDefault();
     const text = input.trim();
     if (!text || loading || !model) return;
+    if (cooldownEnd > Date.now()) return;
     setError(null);
     const next: Msg[] = [...messages, { role: "user", content: text }];
     setMessages(next);
@@ -138,15 +204,26 @@ function ChatPage() {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ model, messages: next }),
+        body: JSON.stringify({
+          model,
+          messages: next,
+          proPassword: proPassword ?? undefined,
+        }),
       });
-      const data = (await res.json()) as { content?: string; error?: string };
+      const data = (await res.json()) as {
+        content?: string;
+        error?: string;
+        cooldownMs?: number;
+      };
       if (!res.ok) {
         setError(data.error || "Something went wrong.");
         setMessages(messages);
         setInput(text);
       } else {
         setMessages([...next, { role: "assistant", content: data.content ?? "" }]);
+        const cd = data.cooldownMs ?? currentCooldownS * 1000;
+        setCooldownEnd(Date.now() + cd);
+        setNowTs(Date.now());
       }
     } catch (err) {
       setError(err instanceof Error ? err.message : "Network error");
@@ -155,6 +232,55 @@ function ChatPage() {
     } finally {
       setLoading(false);
     }
+  };
+
+  const submitUnlock = async (e: FormEvent) => {
+    e.preventDefault();
+    if (unlockBusy) return;
+    setUnlockBusy(true);
+    setUnlockError(null);
+    try {
+      const res = await fetch("/api/pro-unlock", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({ password: unlockPw }),
+      });
+      const data = (await res.json()) as { ok?: boolean; error?: string };
+      if (res.ok && data.ok) {
+        setIsPro(true);
+        setProPassword(unlockPw);
+        try {
+          sessionStorage.setItem("rampremi:isPro", "1");
+          sessionStorage.setItem("rampremi:proPassword", unlockPw);
+          sessionStorage.setItem("rampremi:gateSeen", "1");
+        } catch {}
+        setShowUnlock(false);
+        setUnlockPw("");
+      } else {
+        setUnlockError(data.error || "Incorrect password.");
+      }
+    } catch {
+      setUnlockError("Couldn't verify password. Please try again.");
+    } finally {
+      setUnlockBusy(false);
+    }
+  };
+
+  const skipUnlock = () => {
+    try {
+      sessionStorage.setItem("rampremi:gateSeen", "1");
+    } catch {}
+    setShowUnlock(false);
+  };
+
+  const supportMailto = () => {
+    const subject = encodeURIComponent("Rampremi — Chat error report");
+    const body = encodeURIComponent(
+      `Hi Rampremi team,%0D%0A%0D%0AI ran into an error while chatting.%0D%0A%0D%0AModel: ${model}%0D%0AError: ${
+        error ?? ""
+      }%0D%0A%0D%0ADetails:%0D%0A`,
+    );
+    window.location.href = `mailto:${SUPPORT_EMAIL}?subject=${subject}&body=${body}`;
   };
 
   const newChat = () => {
@@ -241,15 +367,40 @@ function ChatPage() {
             >
               {models.length === 0 && <option value="">Loading…</option>}
               {models.map((m) => (
-                <option key={m} value={m}>
-                  {prettyModel(m)}
-                </option>
+              <option key={m} value={m}>
+                {tierFor(m) === "viral" ? "🔥 " : tierFor(m) === "fast" ? "⚡ " : ""}
+                {prettyModel(m)}
+              </option>
               ))}
             </select>
             {model && (
               <div className="mt-2 px-2 text-[10px] text-muted-foreground/80 truncate" title={model}>
                 {model}
               </div>
+            )}
+          </div>
+
+          <div className="mt-4 rounded-xl border border-border bg-[var(--surface-elevated)] p-3">
+            <div className="flex items-center justify-between">
+              <div className="flex items-center gap-2 text-xs font-medium">
+                <Sparkles className="h-3.5 w-3.5 text-accent" />
+                <span>{isPro ? "RAMPremi Pro" : "Free plan"}</span>
+              </div>
+              <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
+                {isPro ? `${PRO_COOLDOWN_S}s` : `${FREE_COOLDOWN_S}s`} cooldown
+              </span>
+            </div>
+            {!isPro && (
+              <button
+                onClick={() => {
+                  setShowUnlock(true);
+                  setUnlockError(null);
+                }}
+                className="mt-2 flex w-full items-center justify-center gap-1.5 rounded-lg border border-border bg-background px-2 py-1.5 text-[11px] font-medium hover:border-ring"
+              >
+                <Lock className="h-3 w-3" />
+                Unlock Pro
+              </button>
             )}
           </div>
 
@@ -392,8 +543,16 @@ function ChatPage() {
         <div className="border-t border-border/60 bg-background/80 backdrop-blur">
           <div className="mx-auto w-full max-w-3xl px-4 py-4 md:px-8">
             {error && (
-              <div className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {error}
+              <div className="mb-3 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex-1">{error}</span>
+                <button
+                  type="button"
+                  onClick={supportMailto}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md border border-destructive/40 bg-background/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-background/60"
+                >
+                  <Mail className="h-3 w-3" />
+                  Contact Support
+                </button>
               </div>
             )}
             <form
@@ -431,7 +590,7 @@ function ChatPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={loading || !input.trim() || !model}
+                  disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
                   className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
                   aria-label="Send message"
                 >
@@ -439,12 +598,107 @@ function ChatPage() {
                 </button>
               </div>
             </form>
-            <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              1 message / 30s · 100 / day per IP · No data stored · Press Enter to send, Shift+Enter for new line
-            </p>
+            <div className="mt-2 flex flex-col items-center gap-1 text-[11px] text-muted-foreground">
+              {cooldownRemaining > 0 ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-2.5 py-1 font-medium text-foreground/80">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                  You can send your next message in {cooldownRemaining}s
+                </span>
+              ) : null}
+              <p>
+                {isPro ? (
+                  <>
+                    <Flame className="mr-1 inline h-3 w-3 text-accent" />
+                    RAMPremi Pro · 1 message / {PRO_COOLDOWN_S}s
+                  </>
+                ) : (
+                  <>Free · 1 message / {FREE_COOLDOWN_S}s</>
+                )}
+                {" · "}100 / day per IP · No data stored · Enter to send, Shift+Enter for new line
+              </p>
+            </div>
           </div>
         </div>
       </main>
+
+      {showUnlock && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-[var(--surface-elevated)] p-6 shadow-glow">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center overflow-hidden rounded-xl bg-black">
+                <Logo className="h-11 w-11 object-cover" />
+              </div>
+              <div>
+                <h2 className="text-display text-lg font-semibold">Unlock RAMPremi Pro</h2>
+                <p className="text-xs text-muted-foreground">Enter today's Pro password</p>
+              </div>
+            </div>
+
+            <div className="mb-4 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-lg border border-border bg-background p-2.5">
+                <div className="mb-1 flex items-center gap-1.5 font-medium">
+                  <Sparkles className="h-3 w-3" /> Free
+                </div>
+                <p className="text-muted-foreground">1 message every {FREE_COOLDOWN_S}s</p>
+              </div>
+              <div className="rounded-lg border border-accent/40 bg-accent/5 p-2.5">
+                <div className="mb-1 flex items-center gap-1.5 font-medium text-accent">
+                  <Flame className="h-3 w-3" /> Pro
+                </div>
+                <p className="text-muted-foreground">1 message every {PRO_COOLDOWN_S}s</p>
+              </div>
+            </div>
+
+            <form onSubmit={submitUnlock} className="space-y-2">
+              <input
+                type="password"
+                autoFocus
+                value={unlockPw}
+                onChange={(e) => setUnlockPw(e.target.value)}
+                placeholder="Pro password"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+              {unlockError && (
+                <p className="text-xs text-destructive">{unlockError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={unlockBusy || !unlockPw.trim()}
+                className="w-full rounded-lg bg-gradient-accent px-3 py-2.5 text-sm font-medium text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              >
+                {unlockBusy ? "Verifying…" : "Unlock Pro"}
+              </button>
+            </form>
+
+            <div className="my-4 flex items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              or
+              <div className="h-px flex-1 bg-border" />
+            </div>
+
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-medium hover:border-ring"
+            >
+              <Zap className="h-4 w-4 text-accent" />
+              Upgrade for Free
+              <ExternalLink className="h-3 w-3 text-muted-foreground" />
+            </a>
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              Join our WhatsApp channel to get today's Pro password.
+            </p>
+
+            <button
+              onClick={skipUnlock}
+              className="mt-4 block w-full text-center text-xs text-muted-foreground hover:text-foreground"
+            >
+              Continue with Free ({FREE_COOLDOWN_S}s cooldown)
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }

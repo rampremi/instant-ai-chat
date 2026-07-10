@@ -3,8 +3,6 @@ import { fallbackChain, isChatCapable } from "@/lib/nvidia";
 
 type RateState = { lastAt: number; dayStart: number; dayCount: number };
 const RATE = new Map<string, RateState>();
-const COOLDOWN_MS = 30_000;
-const DAILY_LIMIT = 100;
 const DAY_MS = 24 * 60 * 60 * 1000;
 
 function getIp(request: Request): string {
@@ -17,22 +15,26 @@ function getIp(request: Request): string {
   );
 }
 
-function checkRate(ip: string): { ok: true } | { ok: false; status: number; message: string } {
+function checkRate(
+  ip: string,
+  cooldownMs: number,
+  dailyLimit: number,
+): { ok: true } | { ok: false; status: number; message: string } {
   const now = Date.now();
   const st = RATE.get(ip) ?? { lastAt: 0, dayStart: now, dayCount: 0 };
   if (now - st.dayStart >= DAY_MS) {
     st.dayStart = now;
     st.dayCount = 0;
   }
-  if (st.dayCount >= DAILY_LIMIT) {
+  if (st.dayCount >= dailyLimit) {
     const hrs = Math.ceil((DAY_MS - (now - st.dayStart)) / (60 * 60 * 1000));
     return {
       ok: false,
       status: 429,
-      message: `Daily limit reached (100 messages). Try again in ~${hrs}h.`,
+      message: `Daily limit reached (${dailyLimit} messages). Try again in ~${hrs}h.`,
     };
   }
-  const wait = COOLDOWN_MS - (now - st.lastAt);
+  const wait = cooldownMs - (now - st.lastAt);
   if (wait > 0) {
     return {
       ok: false,
@@ -59,7 +61,11 @@ export const Route = createFileRoute("/api/chat")({
           );
         }
 
-        let body: { model?: string; messages?: Array<{ role: string; content: string }> };
+        let body: {
+          model?: string;
+          messages?: Array<{ role: string; content: string }>;
+          proPassword?: string;
+        };
         try {
           body = await request.json();
         } catch {
@@ -70,10 +76,19 @@ export const Route = createFileRoute("/api/chat")({
           return Response.json({ error: "Missing model or messages" }, { status: 400 });
         }
 
+        const { PRO_PASSWORD, PRO_COOLDOWN_MS, FREE_COOLDOWN_MS, DAILY_LIMIT } =
+          await import("../../../config/pro-password");
+        const isPro =
+          typeof body.proPassword === "string" && body.proPassword === PRO_PASSWORD;
+        const cooldownMs = isPro ? PRO_COOLDOWN_MS : FREE_COOLDOWN_MS;
+
         const ip = getIp(request);
-        const rate = checkRate(ip);
+        const rate = checkRate(ip, cooldownMs, DAILY_LIMIT);
         if (!rate.ok) {
-          return Response.json({ error: rate.message }, { status: rate.status });
+          return Response.json(
+            { error: rate.message, cooldownMs, isPro },
+            { status: rate.status },
+          );
         }
 
         const requested = isChatCapable(body.model) ? body.model : "meta/llama-3.3-70b-instruct";
@@ -109,7 +124,7 @@ export const Route = createFileRoute("/api/chat")({
                   choices?: Array<{ message?: { content?: string } }>;
                 };
                 const content = json.choices?.[0]?.message?.content ?? "";
-                return Response.json({ content, model });
+                return Response.json({ content, model, cooldownMs, isPro });
               }
 
               lastStatus = res.status;
