@@ -543,8 +543,16 @@ function ChatPage() {
         <div className="border-t border-border/60 bg-background/80 backdrop-blur">
           <div className="mx-auto w-full max-w-3xl px-4 py-4 md:px-8">
             {error && (
-              <div className="mb-3 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive">
-                {error}
+              <div className="mb-3 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
+                <span className="flex-1">{error}</span>
+                <button
+                  type="button"
+                  onClick={supportMailto}
+                  className="inline-flex items-center justify-center gap-1.5 rounded-md border border-destructive/40 bg-background/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-background/60"
+                >
+                  <Mail className="h-3 w-3" />
+                  Contact Support
+                </button>
               </div>
             )}
             <form
@@ -582,7 +590,7 @@ function ChatPage() {
                 </button>
                 <button
                   type="submit"
-                  disabled={loading || !input.trim() || !model}
+                  disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
                   className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
                   aria-label="Send message"
                 >
@@ -590,12 +598,107 @@ function ChatPage() {
                 </button>
               </div>
             </form>
-            <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              1 message / 30s · 100 / day per IP · No data stored · Press Enter to send, Shift+Enter for new line
-            </p>
+            <div className="mt-2 flex flex-col items-center gap-1 text-[11px] text-muted-foreground">
+              {cooldownRemaining > 0 ? (
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-2.5 py-1 font-medium text-foreground/80">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                  You can send your next message in {cooldownRemaining}s
+                </span>
+              ) : null}
+              <p>
+                {isPro ? (
+                  <>
+                    <Flame className="mr-1 inline h-3 w-3 text-accent" />
+                    RAMPremi Pro · 1 message / {PRO_COOLDOWN_S}s
+                  </>
+                ) : (
+                  <>Free · 1 message / {FREE_COOLDOWN_S}s</>
+                )}
+                {" · "}100 / day per IP · No data stored · Enter to send, Shift+Enter for new line
+              </p>
+            </div>
           </div>
         </div>
       </main>
+
+      {showUnlock && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-[var(--surface-elevated)] p-6 shadow-glow">
+            <div className="mb-4 flex items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center overflow-hidden rounded-xl bg-black">
+                <Logo className="h-11 w-11 object-cover" />
+              </div>
+              <div>
+                <h2 className="text-display text-lg font-semibold">Unlock RAMPremi Pro</h2>
+                <p className="text-xs text-muted-foreground">Enter today's Pro password</p>
+              </div>
+            </div>
+
+            <div className="mb-4 grid grid-cols-2 gap-2 text-xs">
+              <div className="rounded-lg border border-border bg-background p-2.5">
+                <div className="mb-1 flex items-center gap-1.5 font-medium">
+                  <Sparkles className="h-3 w-3" /> Free
+                </div>
+                <p className="text-muted-foreground">1 message every {FREE_COOLDOWN_S}s</p>
+              </div>
+              <div className="rounded-lg border border-accent/40 bg-accent/5 p-2.5">
+                <div className="mb-1 flex items-center gap-1.5 font-medium text-accent">
+                  <Flame className="h-3 w-3" /> Pro
+                </div>
+                <p className="text-muted-foreground">1 message every {PRO_COOLDOWN_S}s</p>
+              </div>
+            </div>
+
+            <form onSubmit={submitUnlock} className="space-y-2">
+              <input
+                type="password"
+                autoFocus
+                value={unlockPw}
+                onChange={(e) => setUnlockPw(e.target.value)}
+                placeholder="Pro password"
+                className="w-full rounded-lg border border-border bg-background px-3 py-2.5 text-sm focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
+              />
+              {unlockError && (
+                <p className="text-xs text-destructive">{unlockError}</p>
+              )}
+              <button
+                type="submit"
+                disabled={unlockBusy || !unlockPw.trim()}
+                className="w-full rounded-lg bg-gradient-accent px-3 py-2.5 text-sm font-medium text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+              >
+                {unlockBusy ? "Verifying…" : "Unlock Pro"}
+              </button>
+            </form>
+
+            <div className="my-4 flex items-center gap-2 text-[10px] uppercase tracking-widest text-muted-foreground">
+              <div className="h-px flex-1 bg-border" />
+              or
+              <div className="h-px flex-1 bg-border" />
+            </div>
+
+            <a
+              href={WHATSAPP_URL}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="flex w-full items-center justify-center gap-2 rounded-lg border border-border bg-background px-3 py-2.5 text-sm font-medium hover:border-ring"
+            >
+              <Zap className="h-4 w-4 text-accent" />
+              Upgrade for Free
+              <ExternalLink className="h-3 w-3 text-muted-foreground" />
+            </a>
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              Join our WhatsApp channel to get today's Pro password.
+            </p>
+
+            <button
+              onClick={skipUnlock}
+              className="mt-4 block w-full text-center text-xs text-muted-foreground hover:text-foreground"
+            >
+              Continue with Free ({FREE_COOLDOWN_S}s cooldown)
+            </button>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
