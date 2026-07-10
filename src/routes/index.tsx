@@ -9,10 +9,10 @@ import {
   Plus,
   Menu,
   X,
-  Sparkle,
   ExternalLink,
   Cpu,
 } from "lucide-react";
+import logoAsset from "@/assets/rampremi-logo.jpeg.asset.json";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -20,7 +20,18 @@ export const Route = createFileRoute("/")({
 
 type Msg = { role: "user" | "assistant"; content: string };
 
-const FALLBACK_MODEL = "meta/llama-3.1-8b-instruct";
+const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
+
+function Logo({ className = "" }: { className?: string }) {
+  return (
+    <img
+      src={logoAsset.url}
+      alt="Rampremi"
+      className={className}
+      draggable={false}
+    />
+  );
+}
 
 function useTheme() {
   const [theme, setTheme] = useState<"light" | "dark">("light");
@@ -180,13 +191,13 @@ function ChatPage() {
       >
         <div className="flex items-center justify-between px-5 pt-5 pb-3">
           <div className="flex items-center gap-2">
-            <div className="grid h-8 w-8 place-items-center rounded-lg bg-gradient-accent text-primary-foreground shadow-glow">
-              <Sparkle className="h-4 w-4" strokeWidth={2.5} />
+            <div className="grid h-8 w-8 place-items-center overflow-hidden rounded-lg bg-black shadow-glow">
+              <Logo className="h-8 w-8 object-cover" />
             </div>
             <div className="leading-tight">
-              <div className="text-display text-sm font-semibold">Nova</div>
+              <div className="text-display text-sm font-semibold">Rampremi</div>
               <div className="text-[10px] uppercase tracking-[0.15em] text-muted-foreground">
-                Free · NVIDIA
+                by @nowAradhya
               </div>
             </div>
           </div>
@@ -318,14 +329,14 @@ function ChatPage() {
           <div className="mx-auto w-full max-w-3xl px-4 py-8 md:px-8">
             {messages.length === 0 ? (
               <div className="flex flex-col items-center pt-6 text-center md:pt-16">
-                <div className="mb-5 grid h-14 w-14 place-items-center rounded-2xl bg-gradient-accent text-primary-foreground shadow-glow">
-                  <Sparkle className="h-6 w-6" strokeWidth={2.2} />
+                <div className="mb-5 grid h-16 w-16 place-items-center overflow-hidden rounded-2xl bg-black shadow-glow">
+                  <Logo className="h-16 w-16 object-cover" />
                 </div>
                 <h1 className="text-display text-3xl font-semibold md:text-4xl">
-                  What's on your mind?
+                  Ask Rampremi anything
                 </h1>
                 <p className="mt-3 max-w-md text-sm text-muted-foreground">
-                  Chat with state-of-the-art NVIDIA models. Free, private, no signup.
+                  Free, private AI chat powered by NVIDIA. No signup, no history.
                 </p>
 
                 <div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
@@ -351,8 +362,8 @@ function ChatPage() {
                     </div>
                   ) : (
                     <div key={i} className="flex items-start gap-3">
-                      <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-accent text-primary-foreground">
-                        <Sparkle className="h-3.5 w-3.5" strokeWidth={2.5} />
+                      <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
+                        <Logo className="h-7 w-7 object-cover" />
                       </div>
                       <div className="prose-invert min-w-0 flex-1 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">
                         {m.content}
@@ -362,8 +373,8 @@ function ChatPage() {
                 )}
                 {loading && (
                   <div className="flex items-start gap-3">
-                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg bg-gradient-accent text-primary-foreground">
-                      <Sparkle className="h-3.5 w-3.5 animate-pulse" strokeWidth={2.5} />
+                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
+                      <Logo className="h-7 w-7 object-cover animate-pulse" />
                     </div>
                     <div className="flex items-center gap-1.5 pt-1.5">
                       <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:-0.2s]" />
@@ -400,7 +411,7 @@ function ChatPage() {
                   }
                 }}
                 rows={1}
-                placeholder="Ask Nova anything…"
+                placeholder="Ask Rampremi anything…"
                 className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none"
               />
               <div className="flex items-center gap-1.5 pr-1 pb-1">

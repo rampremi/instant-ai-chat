@@ -77,17 +77,17 @@ export const Route = createRootRouteWithContext<{ queryClient: QueryClient }>()(
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "Free AI Chat — Powered by NVIDIA" },
+      { title: "Rampremi — Free AI Chat" },
       {
         name: "description",
         content:
-          "A fast, minimal, free AI chat powered by NVIDIA models. No signup, no history — just start chatting.",
+          "Rampremi is a fast, minimal, free AI chat powered by NVIDIA models. No signup, no history — just start chatting.",
       },
-      { name: "author", content: "Radhya" },
-      { property: "og:title", content: "Free AI Chat — Powered by NVIDIA" },
+      { name: "author", content: "@nowAradhya" },
+      { property: "og:title", content: "Rampremi — Free AI Chat" },
       {
         property: "og:description",
-        content: "Chat instantly with NVIDIA AI models. No signup, no data stored.",
+        content: "Rampremi — chat instantly with NVIDIA AI models. No signup, no data stored.",
       },
       { property: "og:type", content: "website" },
       { name: "twitter:card", content: "summary_large_image" },
