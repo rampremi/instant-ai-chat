@@ -305,10 +305,14 @@ function ChatPage() {
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
+        const tier = (data as { tier?: string }).tier;
+        const admin = tier === "admin";
         setIsPro(true);
+        setIsAdmin(admin);
         setProPassword(unlockPw);
         try {
           sessionStorage.setItem("rampremi:isPro", "1");
+          if (admin) sessionStorage.setItem("rampremi:isAdmin", "1");
           sessionStorage.setItem("rampremi:proPassword", unlockPw);
           sessionStorage.setItem("rampremi:gateSeen", "1");
         } catch {}
