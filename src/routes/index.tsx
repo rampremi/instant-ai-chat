@@ -657,7 +657,7 @@ function ChatPage() {
 
         {/* Composer */}
         <div className="border-t border-border/60 bg-background/80 backdrop-blur">
-          <div className="mx-auto w-full max-w-3xl px-4 py-4 md:px-8">
+          <div className="mx-auto w-full max-w-3xl px-3 py-3 md:px-8 md:py-4">
             {error && (
               <div className="mb-3 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
                 <span className="flex-1">{error}</span>
@@ -667,8 +667,16 @@ function ChatPage() {
                   className="inline-flex items-center justify-center gap-1.5 rounded-md border border-destructive/40 bg-background/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-background/60"
                 >
                   <Mail className="h-3 w-3" />
-                  Contact Support
+                  {T.contactSupport}
                 </button>
+              </div>
+            )}
+            {cooldownRemaining > 0 && (
+              <div className="mb-2 flex justify-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-2.5 py-1 text-[11px] font-medium text-foreground/80">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                  {T.cooldownPrefix} {cooldownRemaining}s
+                </span>
               </div>
             )}
             <form
@@ -714,25 +722,9 @@ function ChatPage() {
                 </button>
               </div>
             </form>
-            <div className="mt-2 flex flex-col items-center gap-1 text-[11px] text-muted-foreground">
-              {cooldownRemaining > 0 ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-2.5 py-1 font-medium text-foreground/80">
-                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                  You can send your next message in {cooldownRemaining}s
-                </span>
-              ) : null}
-              <p>
-                {isPro ? (
-                  <>
-                    <Flame className="mr-1 inline h-3 w-3 text-accent" />
-                    RAMPremi Pro · 1 message / {PRO_COOLDOWN_S}s
-                  </>
-                ) : (
-                  <>Free · 1 message / {FREE_COOLDOWN_S}s</>
-                )}
-                {" · "}100 / day per IP · No data stored · Enter to send, Shift+Enter for new line
-              </p>
-            </div>
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              {T.footerNote}
+            </p>
           </div>
         </div>
       </main>
