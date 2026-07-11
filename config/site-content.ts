@@ -14,7 +14,7 @@ export const siteContent = {
   aboutDeveloper: "About Developer",
   developerUrl: "https://nowaradhya.vercel.app/",
   heroTitle: "Ask Rampremi",
-  heroSubtitle: "Rampremi doesn't save chat history (SAVE CHAT BEFORE LEAVING). No signup needed.",
+  heroSubtitle: "Rampremi doesn't save chat history (SAVE CHAT BEFORE LEAVING)",
   inputPlaceholder: "Ask Rampremi anything…",
   footerNote: "No data stored · Enter to send, Shift+Enter for new line",
   cooldownPrefix: "You can send your next message in",
