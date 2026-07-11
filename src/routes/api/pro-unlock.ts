@@ -10,9 +10,12 @@ export const Route = createFileRoute("/api/pro-unlock")({
         } catch {
           return Response.json({ ok: false, error: "Invalid JSON" }, { status: 400 });
         }
-        const { PRO_PASSWORD, PRO_COOLDOWN_MS, FREE_COOLDOWN_MS } = await import(
+        const { PRO_PASSWORD, SUPER_KEY, PRO_COOLDOWN_MS, FREE_COOLDOWN_MS } = await import(
           "../../../config/pro-password"
         );
+        if (typeof body.password === "string" && body.password === SUPER_KEY) {
+          return Response.json({ ok: true, cooldownMs: 0, tier: "admin" });
+        }
         if (typeof body.password !== "string" || body.password !== PRO_PASSWORD) {
           return Response.json(
             {
@@ -23,7 +26,7 @@ export const Route = createFileRoute("/api/pro-unlock")({
             { status: 401 },
           );
         }
-        return Response.json({ ok: true, cooldownMs: PRO_COOLDOWN_MS });
+        return Response.json({ ok: true, cooldownMs: PRO_COOLDOWN_MS, tier: "pro" });
       },
     },
   },

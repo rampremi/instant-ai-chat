@@ -16,8 +16,11 @@ import {
   Zap,
   Flame,
   Mail,
+  Save,
+  Copy,
 } from "lucide-react";
 import logoAsset from "@/assets/rampremi-logo.jpeg.asset.json";
+import { siteContent } from "../../config/site-content";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -43,11 +46,34 @@ function tierFor(id: string): Tier {
   if (/(8b|7b|-mini|-small|flash|nano|-3b|-1b|phi-3)/.test(s)) return "fast";
   return null;
 }
+// Speed-ranked preference list (fastest first). Any model matched here jumps
+// to the top in this exact order; unmatched models fall back to tier ordering.
+const SPEED_ORDER: RegExp[] = [
+  /gpt-oss-120b/i,
+  /gpt-oss-20b/i,
+  /llama-3\.3-70b/i,
+  /llama-3\.1-8b/i,
+  /llama-3\.1-70b/i,
+  /nemotron-70b/i,
+  /mixtral-8x7b/i,
+  /mixtral-8x22b/i,
+  /qwen.*(2\.5|72b)/i,
+  /deepseek/i,
+  /mistral-large/i,
+  /phi-3/i,
+];
+function speedIndex(id: string): number {
+  const i = SPEED_ORDER.findIndex((r) => r.test(id));
+  return i === -1 ? 999 : i;
+}
 function tierRank(t: Tier): number {
   return t === "viral" ? 0 : t === "fast" ? 1 : 2;
 }
 function sortModels(list: string[]): string[] {
   return [...list].sort((a, b) => {
+    const sa = speedIndex(a);
+    const sb = speedIndex(b);
+    if (sa !== sb) return sa - sb;
     const r = tierRank(tierFor(a)) - tierRank(tierFor(b));
     return r !== 0 ? r : a.localeCompare(b);
   });
@@ -97,6 +123,7 @@ function ChatPage() {
   const [listening, setListening] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isPro, setIsPro] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [proPassword, setProPassword] = useState<string | null>(null);
   const [showUnlock, setShowUnlock] = useState(false);
   const [unlockPw, setUnlockPw] = useState("");
@@ -104,6 +131,10 @@ function ChatPage() {
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [cooldownEnd, setCooldownEnd] = useState(0);
   const [nowTs, setNowTs] = useState(() => Date.now());
+  const [showLeave, setShowLeave] = useState(false);
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryOk, setSummaryOk] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<any>(null);
@@ -113,10 +144,12 @@ function ChatPage() {
     try {
       const savedPw = sessionStorage.getItem("rampremi:proPassword");
       const savedPro = sessionStorage.getItem("rampremi:isPro") === "1";
+      const savedAdmin = sessionStorage.getItem("rampremi:isAdmin") === "1";
       const gateSeen = sessionStorage.getItem("rampremi:gateSeen") === "1";
-      if (savedPro && savedPw) {
+      if ((savedPro || savedAdmin) && savedPw) {
         setIsPro(true);
         setProPassword(savedPw);
+        if (savedAdmin) setIsAdmin(true);
       }
       if (!gateSeen) setShowUnlock(true);
     } catch {
@@ -132,7 +165,7 @@ function ChatPage() {
   }, [cooldownEnd]);
 
   const cooldownRemaining = Math.max(0, Math.ceil((cooldownEnd - nowTs) / 1000));
-  const currentCooldownS = isPro ? PRO_COOLDOWN_S : FREE_COOLDOWN_S;
+  const currentCooldownS = isAdmin ? 0 : isPro ? PRO_COOLDOWN_S : FREE_COOLDOWN_S;
 
   useEffect(() => {
     fetch("/api/models")
@@ -140,13 +173,38 @@ function ChatPage() {
       .then((d: { models?: string[] }) => {
         const list = sortModels(d.models ?? []);
         setModels(list);
-        setModel(list[0] ?? FALLBACK_MODEL);
+        const savedModel =
+          typeof sessionStorage !== "undefined"
+            ? sessionStorage.getItem("rampremi:model")
+            : null;
+        const pick =
+          savedModel && list.includes(savedModel) ? savedModel : list[0] ?? FALLBACK_MODEL;
+        setModel(pick);
       })
       .catch(() => {
         setModels([FALLBACK_MODEL]);
         setModel(FALLBACK_MODEL);
       });
   }, []);
+
+  // Persist selected model across refreshes (session-scoped).
+  useEffect(() => {
+    if (!model) return;
+    try {
+      sessionStorage.setItem("rampremi:model", model);
+    } catch {}
+  }, [model]);
+
+  // Warn on tab close / navigation when a conversation exists.
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [messages.length]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
@@ -247,10 +305,14 @@ function ChatPage() {
       });
       const data = (await res.json()) as { ok?: boolean; error?: string };
       if (res.ok && data.ok) {
+        const tier = (data as { tier?: string }).tier;
+        const admin = tier === "admin";
         setIsPro(true);
+        setIsAdmin(admin);
         setProPassword(unlockPw);
         try {
           sessionStorage.setItem("rampremi:isPro", "1");
+          if (admin) sessionStorage.setItem("rampremi:isAdmin", "1");
           sessionStorage.setItem("rampremi:proPassword", unlockPw);
           sessionStorage.setItem("rampremi:gateSeen", "1");
         } catch {}
@@ -288,6 +350,38 @@ function ChatPage() {
     setInput("");
     setError(null);
     setSidebarOpen(false);
+  };
+
+  const copySummary = async () => {
+    if (summaryBusy || messages.length === 0) return;
+    setSummaryBusy(true);
+    setSummaryError(null);
+    setSummaryOk(false);
+    try {
+      const summaryPrompt =
+        "Summarize the conversation so far into a compact, self-contained note (goals, key facts, decisions, and any pending questions). Format it so it can be pasted at the start of a future chat to seamlessly continue where we left off. Use plain text.";
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [...messages, { role: "user", content: summaryPrompt }],
+          proPassword: proPassword ?? undefined,
+        }),
+      });
+      const data = (await res.json()) as { content?: string; error?: string };
+      if (!res.ok || !data.content) {
+        setSummaryError(data.error || "Couldn't generate summary.");
+        return;
+      }
+      const header = `Rampremi conversation summary (model: ${model})\n\n`;
+      await navigator.clipboard.writeText(header + data.content);
+      setSummaryOk(true);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : "Copy failed.");
+    } finally {
+      setSummaryBusy(false);
+    }
   };
 
   const suggestions = [
@@ -463,6 +557,20 @@ function ChatPage() {
             </div>
           </div>
           <div className="hidden items-center gap-2 md:flex">
+            {messages.length > 0 && (
+              <button
+                onClick={() => {
+                  setShowLeave(true);
+                  setSummaryOk(false);
+                  setSummaryError(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
+                title="Save conversation before you leave"
+              >
+                <Save className="h-3 w-3" />
+                Save chat
+              </button>
+            )}
             <a
               href="https://nowaradhya.vercel.app/"
               target="_blank"
@@ -696,6 +804,56 @@ function ChatPage() {
             >
               Continue with Free ({FREE_COOLDOWN_S}s cooldown)
             </button>
+          </div>
+        </div>
+      )}
+
+      {showLeave && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-md rounded-2xl border border-border bg-[var(--surface-elevated)] p-6 shadow-glow">
+            <div className="mb-3 flex items-center gap-3">
+              <div className="grid h-11 w-11 place-items-center overflow-hidden rounded-xl bg-black">
+                <Logo className="h-11 w-11 object-cover" />
+              </div>
+              <div>
+                <h2 className="text-display text-lg font-semibold">{siteContent.leaveTitle}</h2>
+                <p className="text-xs text-muted-foreground">
+                  Save a summary before you go
+                </p>
+              </div>
+            </div>
+            <p className="mb-4 text-sm text-muted-foreground">{siteContent.leaveBody}</p>
+            <button
+              onClick={copySummary}
+              disabled={summaryBusy || messages.length === 0}
+              className="flex w-full items-center justify-center gap-2 rounded-lg bg-gradient-accent px-3 py-2.5 text-sm font-medium text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-50 disabled:shadow-none"
+            >
+              <Copy className="h-4 w-4" />
+              {summaryBusy
+                ? "Summarizing…"
+                : summaryOk
+                  ? "Copied! Paste it into a future chat to continue"
+                  : siteContent.leaveCopy}
+            </button>
+            {summaryError && (
+              <p className="mt-2 text-xs text-destructive">{summaryError}</p>
+            )}
+            {summaryOk && (
+              <p className="mt-2 text-center text-[11px] text-muted-foreground">
+                Save this anywhere (Notes, Docs). Paste it at the start of a new chat to resume.
+              </p>
+            )}
+            <div className="mt-4 flex gap-2">
+              <button
+                onClick={() => setShowLeave(false)}
+                className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium hover:border-ring"
+              >
+                {siteContent.leaveStay}
+              </button>
+            </div>
+            <p className="mt-3 text-center text-[10px] text-muted-foreground">
+              Rampremi never stores chats. Your summary is generated by the selected model on demand.
+            </p>
           </div>
         </div>
       )}
