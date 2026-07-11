@@ -276,7 +276,8 @@ function ChatPage() {
         cooldownMs?: number;
       };
       if (!res.ok) {
-        setError(data.error || "Something went wrong.");
+        console.error("[chat] server error:", data.error);
+        setError(T.errorGeneric);
         setMessages(messages);
         setInput(text);
       } else {
@@ -286,7 +287,8 @@ function ChatPage() {
         setNowTs(Date.now());
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      console.error("[chat] network error:", err);
+      setError(T.errorGeneric);
       setMessages(messages);
       setInput(text);
     } finally {
@@ -373,14 +375,16 @@ function ChatPage() {
       });
       const data = (await res.json()) as { content?: string; error?: string };
       if (!res.ok || !data.content) {
-        setSummaryError(data.error || "Couldn't generate summary.");
+        console.error("[summary] error:", data.error);
+        setSummaryError(T.errorGeneric);
         return;
       }
       const header = `Rampremi conversation summary (model: ${model})\n\n`;
       await navigator.clipboard.writeText(header + data.content);
       setSummaryOk(true);
     } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : "Copy failed.");
+      console.error("[summary] error:", err);
+      setSummaryError(T.errorGeneric);
     } finally {
       setSummaryBusy(false);
     }
