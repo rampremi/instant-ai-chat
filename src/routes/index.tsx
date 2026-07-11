@@ -352,6 +352,38 @@ function ChatPage() {
     setSidebarOpen(false);
   };
 
+  const copySummary = async () => {
+    if (summaryBusy || messages.length === 0) return;
+    setSummaryBusy(true);
+    setSummaryError(null);
+    setSummaryOk(false);
+    try {
+      const summaryPrompt =
+        "Summarize the conversation so far into a compact, self-contained note (goals, key facts, decisions, and any pending questions). Format it so it can be pasted at the start of a future chat to seamlessly continue where we left off. Use plain text.";
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model,
+          messages: [...messages, { role: "user", content: summaryPrompt }],
+          proPassword: proPassword ?? undefined,
+        }),
+      });
+      const data = (await res.json()) as { content?: string; error?: string };
+      if (!res.ok || !data.content) {
+        setSummaryError(data.error || "Couldn't generate summary.");
+        return;
+      }
+      const header = `Rampremi conversation summary (model: ${model})\n\n`;
+      await navigator.clipboard.writeText(header + data.content);
+      setSummaryOk(true);
+    } catch (err) {
+      setSummaryError(err instanceof Error ? err.message : "Copy failed.");
+    } finally {
+      setSummaryBusy(false);
+    }
+  };
+
   const suggestions = [
     "Explain quantum entanglement like I'm 12",
     "Draft a punchy product launch tweet",
