@@ -16,8 +16,11 @@ import {
   Zap,
   Flame,
   Mail,
+  Save,
+  Copy,
 } from "lucide-react";
 import logoAsset from "@/assets/rampremi-logo.jpeg.asset.json";
+import { siteContent } from "../../config/site-content";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -43,11 +46,34 @@ function tierFor(id: string): Tier {
   if (/(8b|7b|-mini|-small|flash|nano|-3b|-1b|phi-3)/.test(s)) return "fast";
   return null;
 }
+// Speed-ranked preference list (fastest first). Any model matched here jumps
+// to the top in this exact order; unmatched models fall back to tier ordering.
+const SPEED_ORDER: RegExp[] = [
+  /gpt-oss-120b/i,
+  /gpt-oss-20b/i,
+  /llama-3\.3-70b/i,
+  /llama-3\.1-8b/i,
+  /llama-3\.1-70b/i,
+  /nemotron-70b/i,
+  /mixtral-8x7b/i,
+  /mixtral-8x22b/i,
+  /qwen.*(2\.5|72b)/i,
+  /deepseek/i,
+  /mistral-large/i,
+  /phi-3/i,
+];
+function speedIndex(id: string): number {
+  const i = SPEED_ORDER.findIndex((r) => r.test(id));
+  return i === -1 ? 999 : i;
+}
 function tierRank(t: Tier): number {
   return t === "viral" ? 0 : t === "fast" ? 1 : 2;
 }
 function sortModels(list: string[]): string[] {
   return [...list].sort((a, b) => {
+    const sa = speedIndex(a);
+    const sb = speedIndex(b);
+    if (sa !== sb) return sa - sb;
     const r = tierRank(tierFor(a)) - tierRank(tierFor(b));
     return r !== 0 ? r : a.localeCompare(b);
   });
