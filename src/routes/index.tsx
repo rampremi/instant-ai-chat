@@ -562,7 +562,7 @@ function ChatPage() {
               </span>
             </div>
           </div>
-          <div className="hidden items-center gap-2 md:flex">
+          <div className="flex items-center gap-2">
             {messages.length > 0 && (
               <button
                 onClick={() => {
@@ -570,20 +570,22 @@ function ChatPage() {
                   setSummaryOk(false);
                   setSummaryError(null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
-                title="Save conversation before you leave"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs font-medium hover:border-ring"
+                title={T.saveChat}
+                aria-label={T.saveChat}
               >
                 <Save className="h-3 w-3" />
-                Save chat
+                <span className="hidden sm:inline">{T.saveChat}</span>
               </button>
             )}
             <a
               href="https://nowaradhya.vercel.app/"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs font-medium hover:border-ring"
+              aria-label={T.aboutDeveloper}
             >
-              About Developer
+              <span className="hidden sm:inline">{T.aboutDeveloper}</span>
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
