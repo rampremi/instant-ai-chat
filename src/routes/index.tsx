@@ -123,6 +123,7 @@ function ChatPage() {
   const [listening, setListening] = useState(false);
   const [sidebarOpen, setSidebarOpen] = useState(false);
   const [isPro, setIsPro] = useState(false);
+  const [isAdmin, setIsAdmin] = useState(false);
   const [proPassword, setProPassword] = useState<string | null>(null);
   const [showUnlock, setShowUnlock] = useState(false);
   const [unlockPw, setUnlockPw] = useState("");
@@ -130,6 +131,10 @@ function ChatPage() {
   const [unlockBusy, setUnlockBusy] = useState(false);
   const [cooldownEnd, setCooldownEnd] = useState(0);
   const [nowTs, setNowTs] = useState(() => Date.now());
+  const [showLeave, setShowLeave] = useState(false);
+  const [summaryBusy, setSummaryBusy] = useState(false);
+  const [summaryOk, setSummaryOk] = useState(false);
+  const [summaryError, setSummaryError] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<any>(null);
@@ -139,10 +144,12 @@ function ChatPage() {
     try {
       const savedPw = sessionStorage.getItem("rampremi:proPassword");
       const savedPro = sessionStorage.getItem("rampremi:isPro") === "1";
+      const savedAdmin = sessionStorage.getItem("rampremi:isAdmin") === "1";
       const gateSeen = sessionStorage.getItem("rampremi:gateSeen") === "1";
-      if (savedPro && savedPw) {
+      if ((savedPro || savedAdmin) && savedPw) {
         setIsPro(true);
         setProPassword(savedPw);
+        if (savedAdmin) setIsAdmin(true);
       }
       if (!gateSeen) setShowUnlock(true);
     } catch {
@@ -158,7 +165,7 @@ function ChatPage() {
   }, [cooldownEnd]);
 
   const cooldownRemaining = Math.max(0, Math.ceil((cooldownEnd - nowTs) / 1000));
-  const currentCooldownS = isPro ? PRO_COOLDOWN_S : FREE_COOLDOWN_S;
+  const currentCooldownS = isAdmin ? 0 : isPro ? PRO_COOLDOWN_S : FREE_COOLDOWN_S;
 
   useEffect(() => {
     fetch("/api/models")
@@ -166,13 +173,38 @@ function ChatPage() {
       .then((d: { models?: string[] }) => {
         const list = sortModels(d.models ?? []);
         setModels(list);
-        setModel(list[0] ?? FALLBACK_MODEL);
+        const savedModel =
+          typeof sessionStorage !== "undefined"
+            ? sessionStorage.getItem("rampremi:model")
+            : null;
+        const pick =
+          savedModel && list.includes(savedModel) ? savedModel : list[0] ?? FALLBACK_MODEL;
+        setModel(pick);
       })
       .catch(() => {
         setModels([FALLBACK_MODEL]);
         setModel(FALLBACK_MODEL);
       });
   }, []);
+
+  // Persist selected model across refreshes (session-scoped).
+  useEffect(() => {
+    if (!model) return;
+    try {
+      sessionStorage.setItem("rampremi:model", model);
+    } catch {}
+  }, [model]);
+
+  // Warn on tab close / navigation when a conversation exists.
+  useEffect(() => {
+    if (messages.length === 0) return;
+    const handler = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = "";
+    };
+    window.addEventListener("beforeunload", handler);
+    return () => window.removeEventListener("beforeunload", handler);
+  }, [messages.length]);
 
   useEffect(() => {
     scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
