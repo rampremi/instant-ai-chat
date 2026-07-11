@@ -1,9 +1,10 @@
 // ============================================================
-// Rampremi — editable text
+// Rampremi — editable text (SINGLE SOURCE OF TRUTH)
 // ------------------------------------------------------------
-// All easily-editable UI text lives here. Change any string and
-// the site updates on next reload. Mirrored (as commented HTML)
-// in public/text.html for quick reference.
+// This file: config/site-content.ts
+// Every user-visible string on the site lives here. Change any
+// value and the site updates on next reload. Nothing else needs
+// to be touched to rename titles, labels, buttons, or popups.
 // ============================================================
 
 export const siteContent = {
@@ -16,6 +17,20 @@ export const siteContent = {
   heroSubtitle: "Free, private AI chat powered by NVIDIA. No signup, no history.",
   inputPlaceholder: "Ask Rampremi anything…",
   footerNote: "No data stored · Enter to send, Shift+Enter for new line",
+  cooldownPrefix: "You can send your next message in",
+  newChat: "New chat",
+  saveChat: "Save chat",
+  privacyTitle: "Privacy first",
+  privacyBody: "No login. No history. Every visit starts fresh.",
+  freeLabel: "Free plan",
+  proLabel: "RAMPremi Pro",
+  unlockProBtn: "Unlock Pro",
+  continueFree: "Continue with Free",
+  upgradeFree: "Upgrade for Free",
+  errorGeneric: "Something went wrong. Please try again later.",
+  contactSupport: "Contact Support",
+  supportEmail: "contactrampremi@gmail.com",
+  whatsappUrl: "https://whatsapp.com/channel/0029VbCCEWvFcowGFmGJfB0h",
   suggestions: [
     "Explain quantum entanglement like I'm 12",
     "Draft a punchy product launch tweet",
