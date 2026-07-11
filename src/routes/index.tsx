@@ -19,8 +19,10 @@ import {
   Save,
   Copy,
 } from "lucide-react";
-import logoAsset from "@/assets/rampremi-logo.jpeg.asset.json";
-import { siteContent } from "../../config/site-content";
+import logoAsset from "@/assets/rpbot.jpeg.asset.json";
+import { siteContent as T } from "../../config/site-content";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -29,8 +31,8 @@ export const Route = createFileRoute("/")({
 type Msg = { role: "user" | "assistant"; content: string };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
-const WHATSAPP_URL = "https://whatsapp.com/channel/0029VbCCEWvFcowGFmGJfB0h";
-const SUPPORT_EMAIL = "contactrampremi@gmail.com";
+const WHATSAPP_URL = T.whatsappUrl;
+const SUPPORT_EMAIL = T.supportEmail;
 const FREE_COOLDOWN_S = 30;
 const PRO_COOLDOWN_S = 10;
 
@@ -274,7 +276,8 @@ function ChatPage() {
         cooldownMs?: number;
       };
       if (!res.ok) {
-        setError(data.error || "Something went wrong.");
+        console.error("[chat] server error:", data.error);
+        setError(T.errorGeneric);
         setMessages(messages);
         setInput(text);
       } else {
@@ -284,7 +287,8 @@ function ChatPage() {
         setNowTs(Date.now());
       }
     } catch (err) {
-      setError(err instanceof Error ? err.message : "Network error");
+      console.error("[chat] network error:", err);
+      setError(T.errorGeneric);
       setMessages(messages);
       setInput(text);
     } finally {
@@ -371,28 +375,23 @@ function ChatPage() {
       });
       const data = (await res.json()) as { content?: string; error?: string };
       if (!res.ok || !data.content) {
-        setSummaryError(data.error || "Couldn't generate summary.");
+        console.error("[summary] error:", data.error);
+        setSummaryError(T.errorGeneric);
         return;
       }
       const header = `Rampremi conversation summary (model: ${model})\n\n`;
       await navigator.clipboard.writeText(header + data.content);
       setSummaryOk(true);
     } catch (err) {
-      setSummaryError(err instanceof Error ? err.message : "Copy failed.");
+      console.error("[summary] error:", err);
+      setSummaryError(T.errorGeneric);
     } finally {
       setSummaryBusy(false);
     }
   };
 
-  const suggestions = [
-    "Explain quantum entanglement like I'm 12",
-    "Draft a punchy product launch tweet",
-    "Refactor this Python loop to be idiomatic",
-    "Give me a 20-min HIIT workout, no equipment",
-  ];
-
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-background text-foreground">
+    <div className="relative flex h-[100dvh] w-full overflow-hidden bg-background text-foreground">
       {/* Ambient background glow */}
       <div
         aria-hidden
@@ -556,7 +555,7 @@ function ChatPage() {
               </span>
             </div>
           </div>
-          <div className="hidden items-center gap-2 md:flex">
+          <div className="flex items-center gap-2">
             {messages.length > 0 && (
               <button
                 onClick={() => {
@@ -564,20 +563,22 @@ function ChatPage() {
                   setSummaryOk(false);
                   setSummaryError(null);
                 }}
-                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
-                title="Save conversation before you leave"
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs font-medium hover:border-ring"
+                title={T.saveChat}
+                aria-label={T.saveChat}
               >
                 <Save className="h-3 w-3" />
-                Save chat
+                <span className="hidden sm:inline">{T.saveChat}</span>
               </button>
             )}
             <a
               href="https://nowaradhya.vercel.app/"
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
+              className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-2.5 py-1.5 text-xs font-medium hover:border-ring"
+              aria-label={T.aboutDeveloper}
             >
-              About Developer
+              <span className="hidden sm:inline">{T.aboutDeveloper}</span>
               <ExternalLink className="h-3 w-3" />
             </a>
           </div>
@@ -585,21 +586,21 @@ function ChatPage() {
 
         {/* Conversation */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
-          <div className="mx-auto w-full max-w-3xl px-4 py-8 md:px-8">
+          <div className="mx-auto w-full max-w-3xl px-3 py-4 md:px-8 md:py-8">
             {messages.length === 0 ? (
-              <div className="flex flex-col items-center pt-6 text-center md:pt-16">
-                <div className="mb-5 grid h-16 w-16 place-items-center overflow-hidden rounded-2xl bg-black shadow-glow">
-                  <Logo className="h-16 w-16 object-cover" />
+              <div className="flex flex-col items-center pt-2 text-center md:pt-16">
+                <div className="mb-3 grid h-14 w-14 place-items-center overflow-hidden rounded-2xl bg-black shadow-glow md:mb-5 md:h-16 md:w-16">
+                  <Logo className="h-full w-full object-cover" />
                 </div>
-                <h1 className="text-display text-3xl font-semibold md:text-4xl">
-                  Ask Rampremi anything
+                <h1 className="text-display text-2xl font-semibold md:text-4xl">
+                  {T.heroTitle}
                 </h1>
-                <p className="mt-3 max-w-md text-sm text-muted-foreground">
-                  Free, private AI chat powered by NVIDIA. No signup, no history.
+                <p className="mt-2 max-w-md text-sm text-muted-foreground">
+                  {T.heroSubtitle}
                 </p>
 
-                <div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
-                  {suggestions.map((s) => (
+                <div className="mt-5 grid w-full gap-2 sm:grid-cols-2 md:mt-8">
+                  {T.suggestions.map((s) => (
                     <button
                       key={s}
                       onClick={() => setInput(s)}
@@ -624,8 +625,8 @@ function ChatPage() {
                       <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
                         <Logo className="h-7 w-7 object-cover" />
                       </div>
-                      <div className="prose-invert min-w-0 flex-1 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">
-                        {m.content}
+                      <div className="markdown min-w-0 flex-1 text-[15px] leading-relaxed text-foreground">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
                       </div>
                     </div>
                   ),
@@ -649,7 +650,7 @@ function ChatPage() {
 
         {/* Composer */}
         <div className="border-t border-border/60 bg-background/80 backdrop-blur">
-          <div className="mx-auto w-full max-w-3xl px-4 py-4 md:px-8">
+          <div className="mx-auto w-full max-w-3xl px-3 py-3 md:px-8 md:py-4">
             {error && (
               <div className="mb-3 flex flex-col gap-2 rounded-lg border border-destructive/40 bg-destructive/10 px-3 py-2 text-sm text-destructive sm:flex-row sm:items-center sm:justify-between">
                 <span className="flex-1">{error}</span>
@@ -659,8 +660,16 @@ function ChatPage() {
                   className="inline-flex items-center justify-center gap-1.5 rounded-md border border-destructive/40 bg-background/40 px-2.5 py-1 text-xs font-medium text-destructive hover:bg-background/60"
                 >
                   <Mail className="h-3 w-3" />
-                  Contact Support
+                  {T.contactSupport}
                 </button>
+              </div>
+            )}
+            {cooldownRemaining > 0 && (
+              <div className="mb-2 flex justify-center">
+                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-2.5 py-1 text-[11px] font-medium text-foreground/80">
+                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
+                  {T.cooldownPrefix} {cooldownRemaining}s
+                </span>
               </div>
             )}
             <form
@@ -678,7 +687,7 @@ function ChatPage() {
                   }
                 }}
                 rows={1}
-                placeholder="Ask Rampremi anything…"
+                placeholder={T.inputPlaceholder}
                 className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none"
               />
               <div className="flex items-center gap-1.5 pr-1 pb-1">
@@ -706,25 +715,9 @@ function ChatPage() {
                 </button>
               </div>
             </form>
-            <div className="mt-2 flex flex-col items-center gap-1 text-[11px] text-muted-foreground">
-              {cooldownRemaining > 0 ? (
-                <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-2.5 py-1 font-medium text-foreground/80">
-                  <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
-                  You can send your next message in {cooldownRemaining}s
-                </span>
-              ) : null}
-              <p>
-                {isPro ? (
-                  <>
-                    <Flame className="mr-1 inline h-3 w-3 text-accent" />
-                    RAMPremi Pro · 1 message / {PRO_COOLDOWN_S}s
-                  </>
-                ) : (
-                  <>Free · 1 message / {FREE_COOLDOWN_S}s</>
-                )}
-                {" · "}100 / day per IP · No data stored · Enter to send, Shift+Enter for new line
-              </p>
-            </div>
+            <p className="mt-2 text-center text-[11px] text-muted-foreground">
+              {T.footerNote}
+            </p>
           </div>
         </div>
       </main>
@@ -816,13 +809,13 @@ function ChatPage() {
                 <Logo className="h-11 w-11 object-cover" />
               </div>
               <div>
-                <h2 className="text-display text-lg font-semibold">{siteContent.leaveTitle}</h2>
+                <h2 className="text-display text-lg font-semibold">{T.leaveTitle}</h2>
                 <p className="text-xs text-muted-foreground">
                   Save a summary before you go
                 </p>
               </div>
             </div>
-            <p className="mb-4 text-sm text-muted-foreground">{siteContent.leaveBody}</p>
+            <p className="mb-4 text-sm text-muted-foreground">{T.leaveBody}</p>
             <button
               onClick={copySummary}
               disabled={summaryBusy || messages.length === 0}
@@ -833,7 +826,7 @@ function ChatPage() {
                 ? "Summarizing…"
                 : summaryOk
                   ? "Copied! Paste it into a future chat to continue"
-                  : siteContent.leaveCopy}
+                  : T.leaveCopy}
             </button>
             {summaryError && (
               <p className="mt-2 text-xs text-destructive">{summaryError}</p>
@@ -848,7 +841,7 @@ function ChatPage() {
                 onClick={() => setShowLeave(false)}
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium hover:border-ring"
               >
-                {siteContent.leaveStay}
+                {T.leaveStay}
               </button>
             </div>
             <p className="mt-3 text-center text-[10px] text-muted-foreground">
