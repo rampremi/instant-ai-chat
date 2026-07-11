@@ -19,8 +19,10 @@ import {
   Save,
   Copy,
 } from "lucide-react";
-import logoAsset from "@/assets/rampremi-logo.jpeg.asset.json";
-import { siteContent } from "../../config/site-content";
+import logoAsset from "@/assets/rpbot.jpeg.asset.json";
+import { siteContent as T } from "../../config/site-content";
+import ReactMarkdown from "react-markdown";
+import remarkGfm from "remark-gfm";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -29,8 +31,8 @@ export const Route = createFileRoute("/")({
 type Msg = { role: "user" | "assistant"; content: string };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
-const WHATSAPP_URL = "https://whatsapp.com/channel/0029VbCCEWvFcowGFmGJfB0h";
-const SUPPORT_EMAIL = "contactrampremi@gmail.com";
+const WHATSAPP_URL = T.whatsappUrl;
+const SUPPORT_EMAIL = T.supportEmail;
 const FREE_COOLDOWN_S = 30;
 const PRO_COOLDOWN_S = 10;
 
