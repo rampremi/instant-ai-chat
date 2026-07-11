@@ -129,7 +129,7 @@ export const Route = createFileRoute("/api/chat")({
                   choices?: Array<{ message?: { content?: string } }>;
                 };
                 const content = json.choices?.[0]?.message?.content ?? "";
-                return Response.json({ content, model, cooldownMs, isPro });
+                return Response.json({ content, model, cooldownMs, isPro, isAdmin });
               }
 
               lastStatus = res.status;
