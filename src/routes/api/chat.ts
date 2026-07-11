@@ -76,19 +76,24 @@ export const Route = createFileRoute("/api/chat")({
           return Response.json({ error: "Missing model or messages" }, { status: 400 });
         }
 
-        const { PRO_PASSWORD, PRO_COOLDOWN_MS, FREE_COOLDOWN_MS, DAILY_LIMIT } =
+        const { PRO_PASSWORD, SUPER_KEY, PRO_COOLDOWN_MS, FREE_COOLDOWN_MS, DAILY_LIMIT } =
           await import("../../../config/pro-password");
+        const isAdmin =
+          typeof body.proPassword === "string" && body.proPassword === SUPER_KEY;
         const isPro =
+          !isAdmin &&
           typeof body.proPassword === "string" && body.proPassword === PRO_PASSWORD;
-        const cooldownMs = isPro ? PRO_COOLDOWN_MS : FREE_COOLDOWN_MS;
+        const cooldownMs = isAdmin ? 0 : isPro ? PRO_COOLDOWN_MS : FREE_COOLDOWN_MS;
 
-        const ip = getIp(request);
-        const rate = checkRate(ip, cooldownMs, DAILY_LIMIT);
-        if (!rate.ok) {
-          return Response.json(
-            { error: rate.message, cooldownMs, isPro },
-            { status: rate.status },
-          );
+        if (!isAdmin) {
+          const ip = getIp(request);
+          const rate = checkRate(ip, cooldownMs, DAILY_LIMIT);
+          if (!rate.ok) {
+            return Response.json(
+              { error: rate.message, cooldownMs, isPro },
+              { status: rate.status },
+            );
+          }
         }
 
         const requested = isChatCapable(body.model) ? body.model : "meta/llama-3.3-70b-instruct";
