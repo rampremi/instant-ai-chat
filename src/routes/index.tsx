@@ -19,7 +19,7 @@ import {
   Save,
   Copy,
 } from "lucide-react";
-import logoAsset from "@/assets/rpbot.jpeg";
+import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
