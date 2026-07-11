@@ -730,7 +730,7 @@ function ChatPage() {
                 <Logo className="h-11 w-11 object-cover" />
               </div>
               <div>
-                <h2 className="text-display text-lg font-semibold">Unlock RAMPremi Pro</h2>
+                <h2 className="text-display text-lg font-semibold">Unlock Rampremi Pro</h2>
                 <p className="text-xs text-muted-foreground">Enter today's Pro password</p>
               </div>
             </div>
