@@ -394,7 +394,7 @@ function ChatPage() {
   ];
 
   return (
-    <div className="relative flex h-screen w-full overflow-hidden bg-background text-foreground">
+    <div className="relative flex h-[100dvh] w-full overflow-hidden bg-background text-foreground">
       {/* Ambient background glow */}
       <div
         aria-hidden
