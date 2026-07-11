@@ -390,13 +390,6 @@ function ChatPage() {
     }
   };
 
-  const suggestions = [
-    "Explain quantum entanglement like I'm 12",
-    "Draft a punchy product launch tweet",
-    "Refactor this Python loop to be idiomatic",
-    "Give me a 20-min HIIT workout, no equipment",
-  ];
-
   return (
     <div className="relative flex h-[100dvh] w-full overflow-hidden bg-background text-foreground">
       {/* Ambient background glow */}
