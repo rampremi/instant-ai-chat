@@ -557,6 +557,20 @@ function ChatPage() {
             </div>
           </div>
           <div className="hidden items-center gap-2 md:flex">
+            {messages.length > 0 && (
+              <button
+                onClick={() => {
+                  setShowLeave(true);
+                  setSummaryOk(false);
+                  setSummaryError(null);
+                }}
+                className="inline-flex items-center gap-1.5 rounded-lg border border-border bg-[var(--surface-elevated)] px-3 py-1.5 text-xs font-medium hover:border-ring"
+                title="Save conversation before you leave"
+              >
+                <Save className="h-3 w-3" />
+                Save chat
+              </button>
+            )}
             <a
               href="https://nowaradhya.vercel.app/"
               target="_blank"
