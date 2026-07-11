@@ -818,13 +818,13 @@ function ChatPage() {
                 <Logo className="h-11 w-11 object-cover" />
               </div>
               <div>
-                <h2 className="text-display text-lg font-semibold">{siteContent.leaveTitle}</h2>
+                <h2 className="text-display text-lg font-semibold">{T.leaveTitle}</h2>
                 <p className="text-xs text-muted-foreground">
                   Save a summary before you go
                 </p>
               </div>
             </div>
-            <p className="mb-4 text-sm text-muted-foreground">{siteContent.leaveBody}</p>
+            <p className="mb-4 text-sm text-muted-foreground">{T.leaveBody}</p>
             <button
               onClick={copySummary}
               disabled={summaryBusy || messages.length === 0}
@@ -835,7 +835,7 @@ function ChatPage() {
                 ? "Summarizing…"
                 : summaryOk
                   ? "Copied! Paste it into a future chat to continue"
-                  : siteContent.leaveCopy}
+                  : T.leaveCopy}
             </button>
             {summaryError && (
               <p className="mt-2 text-xs text-destructive">{summaryError}</p>
@@ -850,7 +850,7 @@ function ChatPage() {
                 onClick={() => setShowLeave(false)}
                 className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium hover:border-ring"
               >
-                {siteContent.leaveStay}
+                {T.leaveStay}
               </button>
             </div>
             <p className="mt-3 text-center text-[10px] text-muted-foreground">
