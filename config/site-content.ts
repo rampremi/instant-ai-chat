@@ -14,7 +14,7 @@ export const siteContent = {
   aboutDeveloper: "About Developer",
   developerUrl: "https://nowaradhya.vercel.app/",
   heroTitle: "Ask Rampremi",
-  heroSubtitle: "Save Chat Before Leaving. Send "Continue" if Bot Stops",
+  heroSubtitle: "Save Chat Before Leaving. Say Continue if Bot Stops",
   inputPlaceholder: "Ask Rampremi anything…",
   footerNote: "No data stored · Enter to send, Shift+Enter for new line",
   cooldownPrefix: "You can send your next message in",
