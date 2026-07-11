@@ -687,7 +687,7 @@ function ChatPage() {
                   }
                 }}
                 rows={1}
-                placeholder="Ask Rampremi anything…"
+                placeholder={T.inputPlaceholder}
                 className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none"
               />
               <div className="flex items-center gap-1.5 pr-1 pb-1">
