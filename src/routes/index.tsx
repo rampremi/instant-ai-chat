@@ -593,21 +593,21 @@ function ChatPage() {
 
         {/* Conversation */}
         <div ref={scrollRef} className="flex-1 overflow-y-auto scrollbar-thin">
-          <div className="mx-auto w-full max-w-3xl px-4 py-8 md:px-8">
+          <div className="mx-auto w-full max-w-3xl px-3 py-4 md:px-8 md:py-8">
             {messages.length === 0 ? (
-              <div className="flex flex-col items-center pt-6 text-center md:pt-16">
-                <div className="mb-5 grid h-16 w-16 place-items-center overflow-hidden rounded-2xl bg-black shadow-glow">
-                  <Logo className="h-16 w-16 object-cover" />
+              <div className="flex flex-col items-center pt-2 text-center md:pt-16">
+                <div className="mb-3 grid h-14 w-14 place-items-center overflow-hidden rounded-2xl bg-black shadow-glow md:mb-5 md:h-16 md:w-16">
+                  <Logo className="h-full w-full object-cover" />
                 </div>
-                <h1 className="text-display text-3xl font-semibold md:text-4xl">
-                  Ask Rampremi anything
+                <h1 className="text-display text-2xl font-semibold md:text-4xl">
+                  {T.heroTitle}
                 </h1>
-                <p className="mt-3 max-w-md text-sm text-muted-foreground">
-                  Free, private AI chat powered by NVIDIA. No signup, no history.
+                <p className="mt-2 max-w-md text-sm text-muted-foreground">
+                  {T.heroSubtitle}
                 </p>
 
-                <div className="mt-8 grid w-full gap-2 sm:grid-cols-2">
-                  {suggestions.map((s) => (
+                <div className="mt-5 grid w-full gap-2 sm:grid-cols-2 md:mt-8">
+                  {T.suggestions.map((s) => (
                     <button
                       key={s}
                       onClick={() => setInput(s)}
