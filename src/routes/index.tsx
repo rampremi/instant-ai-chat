@@ -630,8 +630,8 @@ function ChatPage() {
                       <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
                         <Logo className="h-7 w-7 object-cover" />
                       </div>
-                      <div className="prose-invert min-w-0 flex-1 whitespace-pre-wrap text-[15px] leading-relaxed text-foreground">
-                        {m.content}
+                      <div className="markdown min-w-0 flex-1 text-[15px] leading-relaxed text-foreground">
+                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
                       </div>
                     </div>
                   ),
