@@ -140,6 +140,10 @@ function ChatPage() {
   const scrollRef = useRef<HTMLDivElement>(null);
   const textareaRef = useRef<HTMLTextAreaElement>(null);
   const recognitionRef = useRef<any>(null);
+  const mediaRecorderRef = useRef<MediaRecorder | null>(null);
+  const mediaStreamRef = useRef<MediaStream | null>(null);
+  const audioChunksRef = useRef<Blob[]>([]);
+  const [transcribing, setTranscribing] = useState(false);
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
@@ -219,20 +223,110 @@ function ChatPage() {
     el.style.height = Math.min(el.scrollHeight, 200) + "px";
   }, [input]);
 
-  const speechSupported = useMemo(() => {
+  const hasWebSpeech = useMemo(() => {
     if (typeof window === "undefined") return false;
     return "webkitSpeechRecognition" in window || "SpeechRecognition" in window;
   }, []);
+  const hasMediaRecorder = useMemo(() => {
+    if (typeof window === "undefined") return false;
+    return (
+      typeof (window as any).MediaRecorder !== "undefined" &&
+      !!navigator.mediaDevices?.getUserMedia
+    );
+  }, []);
+  const speechSupported = hasWebSpeech || hasMediaRecorder;
 
-  const toggleMic = () => {
-    if (!speechSupported) {
-      setError("Speech recognition is not supported in this browser.");
-      return;
+  const appendTranscript = (text: string) => {
+    const t = text.trim();
+    if (!t) return;
+    setInput((prev) => (prev ? `${prev} ${t}` : t));
+  };
+
+  const stopStream = () => {
+    mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
+    mediaStreamRef.current = null;
+  };
+
+  const startMediaRecorder = async () => {
+    try {
+      const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
+      mediaStreamRef.current = stream;
+      const mimeCandidates = [
+        "audio/webm;codecs=opus",
+        "audio/webm",
+        "audio/mp4",
+        "audio/mpeg",
+        "audio/ogg;codecs=opus",
+        "",
+      ];
+      let chosen = "";
+      for (const m of mimeCandidates) {
+        if (m === "" || (window as any).MediaRecorder?.isTypeSupported?.(m)) {
+          chosen = m;
+          break;
+        }
+      }
+      const rec = chosen
+        ? new MediaRecorder(stream, { mimeType: chosen })
+        : new MediaRecorder(stream);
+      audioChunksRef.current = [];
+      rec.ondataavailable = (e) => {
+        if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
+      };
+      rec.onstop = async () => {
+        stopStream();
+        setListening(false);
+        const chunks = audioChunksRef.current;
+        audioChunksRef.current = [];
+        if (chunks.length === 0) return;
+        const type = chunks[0].type || chosen || "audio/webm";
+        const blob = new Blob(chunks, { type });
+        if (blob.size < 800) {
+          setError("That recording was too short. Please try again.");
+          return;
+        }
+        setTranscribing(true);
+        try {
+          const fd = new FormData();
+          const extGuess = type.includes("mp4")
+            ? "mp4"
+            : type.includes("mpeg") || type.includes("mp3")
+              ? "mp3"
+              : type.includes("ogg")
+                ? "ogg"
+                : type.includes("wav")
+                  ? "wav"
+                  : "webm";
+          fd.append("file", blob, `recording.${extGuess}`);
+          const res = await fetch("/api/transcribe", { method: "POST", body: fd });
+          const data = (await res.json().catch(() => ({}))) as {
+            text?: string;
+            error?: string;
+          };
+          if (!res.ok) {
+            setError(data.error || "Something went wrong. Please try again later.");
+          } else {
+            appendTranscript(data.text ?? "");
+          }
+        } catch (err) {
+          console.error("[mic] transcribe failed", err);
+          setError("Something went wrong. Please try again later.");
+        } finally {
+          setTranscribing(false);
+        }
+      };
+      mediaRecorderRef.current = rec;
+      rec.start();
+      setListening(true);
+    } catch (err) {
+      console.error("[mic] getUserMedia failed", err);
+      stopStream();
+      setListening(false);
+      setError("Microphone access was blocked. Please allow it in your browser settings.");
     }
-    if (listening) {
-      recognitionRef.current?.stop();
-      return;
-    }
+  };
+
+  const startWebSpeech = () => {
     const SR: any =
       (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
     const rec = new SR();
@@ -241,13 +335,49 @@ function ChatPage() {
     rec.lang = navigator.language || "en-US";
     rec.onresult = (e: any) => {
       const text = e.results[0][0].transcript as string;
-      setInput((prev) => (prev ? `${prev} ${text}` : text));
+      appendTranscript(text);
     };
     rec.onend = () => setListening(false);
-    rec.onerror = () => setListening(false);
+    rec.onerror = (e: any) => {
+      console.error("[mic] webspeech error", e?.error);
+      setListening(false);
+      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
+        setError("Microphone access was blocked. Please allow it in your browser settings.");
+      } else if (hasMediaRecorder) {
+        // fall back to server transcription on next tap
+        recognitionRef.current = null;
+      }
+    };
     recognitionRef.current = rec;
     setListening(true);
-    rec.start();
+    try {
+      rec.start();
+    } catch (err) {
+      console.error("[mic] webspeech start failed", err);
+      setListening(false);
+      if (hasMediaRecorder) void startMediaRecorder();
+    }
+  };
+
+  const toggleMic = () => {
+    if (transcribing) return;
+    if (listening) {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      } else if (recognitionRef.current) {
+        recognitionRef.current.stop();
+      } else {
+        setListening(false);
+      }
+      return;
+    }
+    if (!speechSupported) {
+      setError("Voice input isn't supported on this browser.");
+      return;
+    }
+    setError(null);
+    if (hasWebSpeech) startWebSpeech();
+    else void startMediaRecorder();
   };
 
   const send = async (e: FormEvent) => {
