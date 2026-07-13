@@ -824,14 +824,22 @@ function ChatPage() {
                 <button
                   type="button"
                   onClick={toggleMic}
-                  disabled={!speechSupported}
+                  disabled={!speechSupported || transcribing}
                   className={`grid h-9 w-9 place-items-center rounded-xl border transition ${
                     listening
                       ? "animate-pulse border-destructive bg-destructive text-destructive-foreground"
                       : "border-border bg-background text-foreground hover:border-ring disabled:opacity-40"
                   }`}
                   aria-label="Voice input"
-                  title={speechSupported ? "Voice input" : "Not supported in this browser"}
+                  title={
+                    !speechSupported
+                      ? "Not supported in this browser"
+                      : transcribing
+                        ? "Transcribing…"
+                        : listening
+                          ? "Stop recording"
+                          : "Voice input"
+                  }
                 >
                   {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
                 </button>
