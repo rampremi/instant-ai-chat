@@ -405,13 +405,14 @@ function ChatPage() {
     setMessages(next);
     setInput("");
     setLoading(true);
+    setLoadingStartedAt(Date.now());
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          messages: next,
+          messages: next.filter((m) => m.role !== "system"),
           proPassword: proPassword ?? undefined,
         }),
       });
@@ -438,6 +439,7 @@ function ChatPage() {
       setInput(text);
     } finally {
       setLoading(false);
+      setLoadingStartedAt(null);
     }
   };
 
