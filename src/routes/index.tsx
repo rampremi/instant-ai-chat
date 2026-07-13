@@ -605,7 +605,19 @@ function ChatPage() {
             </div>
             <select
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => {
+                const nextModel = e.target.value;
+                if (nextModel && nextModel !== model && messages.length > 0) {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      role: "system",
+                      content: `__model_switch__:${nextModel}`,
+                    },
+                  ]);
+                }
+                setModel(nextModel);
+              }}
               className="w-full cursor-pointer appearance-none rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
             >
               {models.length === 0 && <option value="">Loading…</option>}
