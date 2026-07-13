@@ -157,9 +157,7 @@ function ChatPage() {
   const loadingElapsed =
     loadingStartedAt === null ? 0 : Math.floor((Date.now() - loadingStartedAt) / 1000);
   const loadingMessageIndex =
-    T.loadingMessages.length === 0
-      ? 0
-      : Math.floor(loadingElapsed / 2) % T.loadingMessages.length;
+    Math.floor(loadingElapsed / 2) % T.loadingMessages.length;
   const loadingMessage = T.loadingMessages[loadingMessageIndex] ?? "Thinking…";
 
   // Restore pro session + show gate on first visit of the session.
