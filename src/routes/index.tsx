@@ -28,7 +28,7 @@ export const Route = createFileRoute("/")({
   component: ChatPage,
 });
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Msg = { role: "user" | "assistant" | "system"; content: string };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
 const WHATSAPP_URL = T.whatsappUrl;
