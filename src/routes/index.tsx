@@ -28,7 +28,7 @@ export const Route = createFileRoute("/")({
   component: ChatPage,
 });
 
-type Msg = { role: "user" | "assistant"; content: string };
+type Msg = { role: "user" | "assistant" | "system"; content: string };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
 const WHATSAPP_URL = T.whatsappUrl;
@@ -144,6 +144,21 @@ function ChatPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const [transcribing, setTranscribing] = useState(false);
+  const [loadingStartedAt, setLoadingStartedAt] = useState<number | null>(null);
+  const [loadingTick, setLoadingTick] = useState(0);
+
+  // Elapsed-time ticker for the "thinking" loader.
+  useEffect(() => {
+    if (loadingStartedAt === null) return;
+    const id = setInterval(() => setLoadingTick((n) => n + 1), 1000);
+    return () => clearInterval(id);
+  }, [loadingStartedAt]);
+  void loadingTick; // referenced only to force re-render each tick
+  const loadingElapsed =
+    loadingStartedAt === null ? 0 : Math.floor((Date.now() - loadingStartedAt) / 1000);
+  const loadingMessageIndex =
+    Math.floor(loadingElapsed / 2) % T.loadingMessages.length;
+  const loadingMessage = T.loadingMessages[loadingMessageIndex] ?? "Thinking…";
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
@@ -390,13 +405,14 @@ function ChatPage() {
     setMessages(next);
     setInput("");
     setLoading(true);
+    setLoadingStartedAt(Date.now());
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          messages: next,
+          messages: next.filter((m) => m.role !== "system"),
           proPassword: proPassword ?? undefined,
         }),
       });
@@ -423,6 +439,7 @@ function ChatPage() {
       setInput(text);
     } finally {
       setLoading(false);
+      setLoadingStartedAt(null);
     }
   };
 
@@ -499,7 +516,10 @@ function ChatPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          messages: [...messages, { role: "user", content: summaryPrompt }],
+          messages: [
+            ...messages.filter((m) => m.role !== "system"),
+            { role: "user", content: summaryPrompt },
+          ],
           proPassword: proPassword ?? undefined,
         }),
       });
@@ -585,7 +605,19 @@ function ChatPage() {
             </div>
             <select
               value={model}
-              onChange={(e) => setModel(e.target.value)}
+              onChange={(e) => {
+                const nextModel = e.target.value;
+                if (nextModel && nextModel !== model && messages.length > 0) {
+                  setMessages((prev) => [
+                    ...prev,
+                    {
+                      role: "system",
+                      content: `__model_switch__:${nextModel}`,
+                    },
+                  ]);
+                }
+                setModel(nextModel);
+              }}
               className="w-full cursor-pointer appearance-none rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium focus:border-ring focus:outline-none focus:ring-2 focus:ring-ring/40"
             >
               {models.length === 0 && <option value="">Loading…</option>}
@@ -607,7 +639,7 @@ function ChatPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-medium">
                 <Sparkles className="h-3.5 w-3.5 text-accent" />
-                <span>{isPro ? "RAMPremi Pro" : "Free plan"}</span>
+                <span>{isPro ? T.proLabel : T.freeLabel}</span>
               </div>
               <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {isPro ? `${PRO_COOLDOWN_S}s` : `${FREE_COOLDOWN_S}s`} cooldown
@@ -744,7 +776,35 @@ function ChatPage() {
             ) : (
               <div className="space-y-6 pb-4">
                 {messages.map((m, i) =>
-                  m.role === "user" ? (
+                  m.role === "system" ? (
+                    (() => {
+                      const switched = m.content.startsWith("__model_switch__:")
+                        ? m.content.slice("__model_switch__:".length)
+                        : null;
+                      return (
+                        <div key={i} className="flex justify-center rp-model-chip">
+                          <span className="inline-flex items-center gap-1.5 rounded-full border border-border bg-[var(--surface-elevated)] px-3 py-1 text-[11px] text-muted-foreground shadow-elegant">
+                            <Cpu className="h-3 w-3 text-accent" />
+                            {switched ? (
+                              <>
+                                Switched to{" "}
+                                <span className="font-medium text-foreground">
+                                  {tierFor(switched) === "viral"
+                                    ? "🔥 "
+                                    : tierFor(switched) === "fast"
+                                      ? "⚡ "
+                                      : ""}
+                                  {prettyModel(switched)}
+                                </span>
+                              </>
+                            ) : (
+                              m.content
+                            )}
+                          </span>
+                        </div>
+                      );
+                    })()
+                  ) : m.role === "user" ? (
                     <div key={i} className="flex justify-end">
                       <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
                         {m.content}
@@ -763,13 +823,32 @@ function ChatPage() {
                 )}
                 {loading && (
                   <div className="flex items-start gap-3">
-                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
-                      <Logo className="h-7 w-7 object-cover animate-pulse" />
+                    <div className="rp-thinking-orbit shrink-0">
+                      <div className="ring ring-a" />
+                      <div className="ring ring-b" />
+                      <div className="ring ring-c" />
                     </div>
-                    <div className="flex items-center gap-1.5 pt-1.5">
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:-0.2s]" />
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70 [animation-delay:-0.1s]" />
-                      <span className="h-1.5 w-1.5 animate-bounce rounded-full bg-muted-foreground/70" />
+                    <div className="min-w-0 flex-1 pt-1">
+                      <div className="flex items-center gap-2">
+                        <span key={loadingMessageIndex} className="rp-thinking-text text-[15px]">
+                          {loadingMessage}
+                        </span>
+                        <span className="flex items-center gap-1 text-muted-foreground/70">
+                          <span className="rp-dot-float h-1 w-1 rounded-full bg-current" />
+                          <span className="rp-dot-float d2 h-1 w-1 rounded-full bg-current" />
+                          <span className="rp-dot-float d3 h-1 w-1 rounded-full bg-current" />
+                        </span>
+                      </div>
+                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
+                        <span className="inline-flex items-center gap-1 rounded-full border border-border bg-[var(--surface-elevated)] px-2 py-0.5">
+                          <Cpu className="h-3 w-3 text-accent" />
+                          {prettyModel(model)}
+                        </span>
+                        <span>· {loadingElapsed}s</span>
+                        {loadingElapsed >= 8 && (
+                          <span className="text-foreground/70">— {T.loadingLongWait}</span>
+                        )}
+                      </div>
                     </div>
                   </div>
                 )}

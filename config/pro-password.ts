@@ -1,5 +1,5 @@
 // ============================================================
-// RAMPremi Pro — daily password
+// Rampremi Pro — daily password
 // ------------------------------------------------------------
 // Change this string every day to rotate the Pro access code.
 // Users who enter this password in the unlock popup get the

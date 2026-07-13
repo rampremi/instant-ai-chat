@@ -46,4 +46,20 @@ export const siteContent = {
   leaveCopy: "Copy Conversation Summary",
   leaveStay: "Stay on page",
   leaveClose: "Leave anyway",
+  // Rotating loading messages shown while the AI is thinking.
+  loadingMessages: [
+    "Consulting the neural swarm…",
+    "Bribing the GPUs with coffee ☕",
+    "Warming up the silicon brain…",
+    "Untangling a few billion parameters…",
+    "Chasing photons through the cache…",
+    "Rummaging through Rampremi's memory…",
+    "Compiling a witty response…",
+    "Aligning the stars (and tokens)…",
+    "Whispering to the transformers…",
+    "Sharpening every adjective…",
+    "Consulting the digital ancients…",
+    "Almost there — polishing the answer ✨",
+  ],
+  loadingLongWait: "Long answer incoming — hang tight, it'll be worth it.",
 } as const;
