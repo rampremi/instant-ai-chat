@@ -516,7 +516,10 @@ function ChatPage() {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
           model,
-          messages: [...messages, { role: "user", content: summaryPrompt }],
+          messages: [
+            ...messages.filter((m) => m.role !== "system"),
+            { role: "user", content: summaryPrompt },
+          ],
           proPassword: proPassword ?? undefined,
         }),
       });
