@@ -639,7 +639,7 @@ function ChatPage() {
             <div className="flex items-center justify-between">
               <div className="flex items-center gap-2 text-xs font-medium">
                 <Sparkles className="h-3.5 w-3.5 text-accent" />
-                <span>{isPro ? "RAMPremi Pro" : "Free plan"}</span>
+                <span>{isPro ? T.proLabel : T.freeLabel}</span>
               </div>
               <span className="rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground">
                 {isPro ? `${PRO_COOLDOWN_S}s` : `${FREE_COOLDOWN_S}s`} cooldown
