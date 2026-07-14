@@ -222,75 +222,14 @@
 .markdown table { border-collapse: collapse; width: 100%; font-size: 0.9em; }
 .markdown th, .markdown td { border: 1px solid var(--color-border); padding: 0.4rem 0.6rem; text-align: left; }
 
-/* ============= Fun "thinking" loader ============= */
-@keyframes rp-orbit {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(360deg); }
+/* ============= Minimal thinking loader ============= */
+@keyframes rp-dot-bounce {
+  0%, 80%, 100% { transform: translateY(0); opacity: 0.35; }
+  40%           { transform: translateY(-4px); opacity: 1; }
 }
-@keyframes rp-orbit-reverse {
-  0% { transform: rotate(0deg); }
-  100% { transform: rotate(-360deg); }
-}
-@keyframes rp-pulse-ring {
-  0%   { transform: scale(0.85); opacity: 0.75; }
-  50%  { transform: scale(1.1); opacity: 0.25; }
-  100% { transform: scale(0.85); opacity: 0.75; }
-}
-@keyframes rp-shimmer {
-  0%   { background-position: -200% 0; }
-  100% { background-position: 200% 0; }
-}
-@keyframes rp-float {
-  0%, 100% { transform: translateY(0); }
-  50%      { transform: translateY(-3px); }
-}
-.rp-thinking-orbit {
-  position: relative;
-  width: 44px;
-  height: 44px;
-}
-.rp-thinking-orbit .ring {
-  position: absolute;
-  inset: 0;
-  border-radius: 9999px;
-  border: 1.5px solid transparent;
-}
-.rp-thinking-orbit .ring-a {
-  border-top-color: var(--color-accent);
-  border-right-color: var(--color-accent);
-  animation: rp-orbit 1.4s linear infinite;
-}
-.rp-thinking-orbit .ring-b {
-  inset: 5px;
-  border-bottom-color: var(--color-primary);
-  border-left-color: var(--color-primary);
-  animation: rp-orbit-reverse 2s linear infinite;
-  opacity: 0.85;
-}
-.rp-thinking-orbit .ring-c {
-  inset: 10px;
-  border-radius: 9999px;
-  background: radial-gradient(circle, var(--color-accent) 0%, transparent 70%);
-  animation: rp-pulse-ring 1.6s ease-in-out infinite;
-  border: none;
-}
-.rp-thinking-text {
-  background: linear-gradient(
-    90deg,
-    color-mix(in oklab, var(--color-foreground) 45%, transparent) 0%,
-    var(--color-foreground) 45%,
-    color-mix(in oklab, var(--color-foreground) 45%, transparent) 90%
-  );
-  background-size: 200% 100%;
-  -webkit-background-clip: text;
-  background-clip: text;
-  color: transparent;
-  animation: rp-shimmer 2.4s linear infinite;
-  font-weight: 500;
-}
-.rp-dot-float { animation: rp-float 1.6s ease-in-out infinite; }
-.rp-dot-float.d2 { animation-delay: 0.2s; }
-.rp-dot-float.d3 { animation-delay: 0.4s; }
+.rp-dot-bounce { animation: rp-dot-bounce 1.2s ease-in-out infinite; }
+.rp-dot-bounce.d2 { animation-delay: 0.15s; }
+.rp-dot-bounce.d3 { animation-delay: 0.3s; }
 
 .rp-model-chip {
   animation: fade-in 0.3s ease-out;
