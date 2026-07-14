@@ -18,6 +18,7 @@ import {
   Mail,
   Save,
   Copy,
+  User,
 } from "lucide-react";
 import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
@@ -779,9 +780,12 @@ function ChatPage() {
                       );
                     })()
                   ) : m.role === "user" ? (
-                    <div key={i} className="flex justify-end">
+                    <div key={i} className="flex items-start justify-end gap-3">
                       <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
                         {m.content}
+                      </div>
+                      <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-border bg-[var(--surface-elevated)] text-muted-foreground">
+                        <User className="h-4 w-4" />
                       </div>
                     </div>
                   ) : (
@@ -796,10 +800,15 @@ function ChatPage() {
                   ),
                 )}
                 {loading && (
-                  <div className="flex items-center gap-1.5 py-1" aria-label="Thinking">
-                    <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                    <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                    <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                  <div className="flex items-start gap-3" aria-label="Thinking">
+                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
+                      <Logo className="h-7 w-7 object-cover" />
+                    </div>
+                    <div className="flex items-center gap-1.5 py-2.5">
+                      <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                      <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                      <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                    </div>
                   </div>
                 )}
               </div>
