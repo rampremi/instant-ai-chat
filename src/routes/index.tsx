@@ -18,6 +18,7 @@ import {
   Mail,
   Save,
   Copy,
+  User,
 } from "lucide-react";
 import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
