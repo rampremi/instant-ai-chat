@@ -144,21 +144,6 @@ function ChatPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const [transcribing, setTranscribing] = useState(false);
-  const [loadingStartedAt, setLoadingStartedAt] = useState<number | null>(null);
-  const [loadingTick, setLoadingTick] = useState(0);
-
-  // Elapsed-time ticker for the "thinking" loader.
-  useEffect(() => {
-    if (loadingStartedAt === null) return;
-    const id = setInterval(() => setLoadingTick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [loadingStartedAt]);
-  void loadingTick; // referenced only to force re-render each tick
-  const loadingElapsed =
-    loadingStartedAt === null ? 0 : Math.floor((Date.now() - loadingStartedAt) / 1000);
-  const loadingMessageIndex =
-    Math.floor(loadingElapsed / 2) % T.loadingMessages.length;
-  const loadingMessage = T.loadingMessages[loadingMessageIndex] ?? "Thinking…";
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
@@ -405,7 +390,6 @@ function ChatPage() {
     setMessages(next);
     setInput("");
     setLoading(true);
-    setLoadingStartedAt(Date.now());
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -439,7 +423,6 @@ function ChatPage() {
       setInput(text);
     } finally {
       setLoading(false);
-      setLoadingStartedAt(null);
     }
   };
 
@@ -822,34 +805,10 @@ function ChatPage() {
                   ),
                 )}
                 {loading && (
-                  <div className="flex items-start gap-3">
-                    <div className="rp-thinking-orbit shrink-0">
-                      <div className="ring ring-a" />
-                      <div className="ring ring-b" />
-                      <div className="ring ring-c" />
-                    </div>
-                    <div className="min-w-0 flex-1 pt-1">
-                      <div className="flex items-center gap-2">
-                        <span key={loadingMessageIndex} className="rp-thinking-text text-[15px]">
-                          {loadingMessage}
-                        </span>
-                        <span className="flex items-center gap-1 text-muted-foreground/70">
-                          <span className="rp-dot-float h-1 w-1 rounded-full bg-current" />
-                          <span className="rp-dot-float d2 h-1 w-1 rounded-full bg-current" />
-                          <span className="rp-dot-float d3 h-1 w-1 rounded-full bg-current" />
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 rounded-full border border-border bg-[var(--surface-elevated)] px-2 py-0.5">
-                          <Cpu className="h-3 w-3 text-accent" />
-                          {prettyModel(model)}
-                        </span>
-                        <span>· {loadingElapsed}s</span>
-                        {loadingElapsed >= 8 && (
-                          <span className="text-foreground/70">— {T.loadingLongWait}</span>
-                        )}
-                      </div>
-                    </div>
+                  <div className="flex items-center gap-1.5 py-1" aria-label="Thinking">
+                    <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                    <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                    <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
                   </div>
                 )}
               </div>
