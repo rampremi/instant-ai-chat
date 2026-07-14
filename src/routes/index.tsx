@@ -822,34 +822,10 @@ function ChatPage() {
                   ),
                 )}
                 {loading && (
-                  <div className="flex items-start gap-3">
-                    <div className="rp-thinking-orbit shrink-0">
-                      <div className="ring ring-a" />
-                      <div className="ring ring-b" />
-                      <div className="ring ring-c" />
-                    </div>
-                    <div className="min-w-0 flex-1 pt-1">
-                      <div className="flex items-center gap-2">
-                        <span key={loadingMessageIndex} className="rp-thinking-text text-[15px]">
-                          {loadingMessage}
-                        </span>
-                        <span className="flex items-center gap-1 text-muted-foreground/70">
-                          <span className="rp-dot-float h-1 w-1 rounded-full bg-current" />
-                          <span className="rp-dot-float d2 h-1 w-1 rounded-full bg-current" />
-                          <span className="rp-dot-float d3 h-1 w-1 rounded-full bg-current" />
-                        </span>
-                      </div>
-                      <div className="mt-1.5 flex flex-wrap items-center gap-2 text-[11px] text-muted-foreground">
-                        <span className="inline-flex items-center gap-1 rounded-full border border-border bg-[var(--surface-elevated)] px-2 py-0.5">
-                          <Cpu className="h-3 w-3 text-accent" />
-                          {prettyModel(model)}
-                        </span>
-                        <span>· {loadingElapsed}s</span>
-                        {loadingElapsed >= 8 && (
-                          <span className="text-foreground/70">— {T.loadingLongWait}</span>
-                        )}
-                      </div>
-                    </div>
+                  <div className="flex items-center gap-1.5 py-1" aria-label="Thinking">
+                    <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                    <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                    <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
                   </div>
                 )}
               </div>
