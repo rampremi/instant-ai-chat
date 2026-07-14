@@ -390,7 +390,6 @@ function ChatPage() {
     setMessages(next);
     setInput("");
     setLoading(true);
-    setLoadingStartedAt(Date.now());
     try {
       const res = await fetch("/api/chat", {
         method: "POST",
@@ -424,7 +423,6 @@ function ChatPage() {
       setInput(text);
     } finally {
       setLoading(false);
-      setLoadingStartedAt(null);
     }
   };
 
