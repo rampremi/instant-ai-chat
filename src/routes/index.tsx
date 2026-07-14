@@ -144,21 +144,6 @@ function ChatPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const [transcribing, setTranscribing] = useState(false);
-  const [loadingStartedAt, setLoadingStartedAt] = useState<number | null>(null);
-  const [loadingTick, setLoadingTick] = useState(0);
-
-  // Elapsed-time ticker for the "thinking" loader.
-  useEffect(() => {
-    if (loadingStartedAt === null) return;
-    const id = setInterval(() => setLoadingTick((n) => n + 1), 1000);
-    return () => clearInterval(id);
-  }, [loadingStartedAt]);
-  void loadingTick; // referenced only to force re-render each tick
-  const loadingElapsed =
-    loadingStartedAt === null ? 0 : Math.floor((Date.now() - loadingStartedAt) / 1000);
-  const loadingMessageIndex =
-    Math.floor(loadingElapsed / 2) % T.loadingMessages.length;
-  const loadingMessage = T.loadingMessages[loadingMessageIndex] ?? "Thinking…";
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
