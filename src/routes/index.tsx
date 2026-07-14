@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useMemo, useRef, useState, type FormEvent } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Mic,
   MicOff,
@@ -223,18 +223,16 @@ function ChatPage() {
     el.style.height = Math.min(el.scrollHeight, 200) + "px";
   }, [input]);
 
-  const hasWebSpeech = useMemo(() => {
-    if (typeof window === "undefined") return false;
-    return "webkitSpeechRecognition" in window || "SpeechRecognition" in window;
-  }, []);
-  const hasMediaRecorder = useMemo(() => {
-    if (typeof window === "undefined") return false;
-    return (
+  // Assume supported until hydration confirms otherwise — avoids SSR/client
+  // mismatch on the mic button's disabled/title attrs.
+  const [micSupported, setMicSupported] = useState(true);
+  useEffect(() => {
+    const ok =
+      typeof window !== "undefined" &&
       typeof (window as any).MediaRecorder !== "undefined" &&
-      !!navigator.mediaDevices?.getUserMedia
-    );
+      !!navigator.mediaDevices?.getUserMedia;
+    setMicSupported(ok);
   }, []);
-  const speechSupported = hasWebSpeech || hasMediaRecorder;
 
   const appendTranscript = (text: string) => {
     const t = text.trim();
@@ -248,7 +246,22 @@ function ChatPage() {
   };
 
   const startMediaRecorder = async () => {
+    // getUserMedia MUST be called synchronously inside the click handler on
+    // some browsers to preserve the user-gesture context. We're already the
+    // first await here (called directly from toggleMic).
     try {
+      // Proactively surface a clearer "denied" message on Chromium.
+      try {
+        if (navigator.permissions && (navigator.permissions as any).query) {
+          const st = await (navigator.permissions as any).query({ name: "microphone" });
+          if (st.state === "denied") {
+            setError("Microphone is blocked. Enable it for this site in your browser settings.");
+            return;
+          }
+        }
+      } catch {
+        /* permissions API not available — proceed */
+      }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
       const mimeCandidates = [
@@ -318,44 +331,22 @@ function ChatPage() {
       mediaRecorderRef.current = rec;
       rec.start();
       setListening(true);
-    } catch (err) {
+    } catch (err: any) {
       console.error("[mic] getUserMedia failed", err);
       stopStream();
       setListening(false);
-      setError("Microphone access was blocked. Please allow it in your browser settings.");
-    }
-  };
-
-  const startWebSpeech = () => {
-    const SR: any =
-      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
-    const rec = new SR();
-    rec.continuous = false;
-    rec.interimResults = false;
-    rec.lang = navigator.language || "en-US";
-    rec.onresult = (e: any) => {
-      const text = e.results[0][0].transcript as string;
-      appendTranscript(text);
-    };
-    rec.onend = () => setListening(false);
-    rec.onerror = (e: any) => {
-      console.error("[mic] webspeech error", e?.error);
-      setListening(false);
-      if (e?.error === "not-allowed" || e?.error === "service-not-allowed") {
-        setError("Microphone access was blocked. Please allow it in your browser settings.");
-      } else if (hasMediaRecorder) {
-        // fall back to server transcription on next tap
-        recognitionRef.current = null;
+      const name = err?.name || "";
+      if (name === "NotAllowedError" || name === "SecurityError") {
+        setError("Microphone permission was denied. Allow it for this site and try again.");
+      } else if (name === "NotFoundError" || name === "OverconstrainedError") {
+        setError("No microphone was found on this device.");
+      } else if (name === "NotReadableError") {
+        setError("Your microphone is being used by another app. Close it and try again.");
+      } else if (window.isSecureContext === false) {
+        setError("Voice input needs a secure (https) connection.");
+      } else {
+        setError("Couldn't access the microphone. Please try again.");
       }
-    };
-    recognitionRef.current = rec;
-    setListening(true);
-    try {
-      rec.start();
-    } catch (err) {
-      console.error("[mic] webspeech start failed", err);
-      setListening(false);
-      if (hasMediaRecorder) void startMediaRecorder();
     }
   };
 
@@ -364,20 +355,20 @@ function ChatPage() {
     if (listening) {
       if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
         mediaRecorderRef.current.stop();
-      } else if (recognitionRef.current) {
-        recognitionRef.current.stop();
       } else {
         setListening(false);
       }
       return;
     }
-    if (!speechSupported) {
+    if (
+      typeof (window as any).MediaRecorder === "undefined" ||
+      !navigator.mediaDevices?.getUserMedia
+    ) {
       setError("Voice input isn't supported on this browser.");
       return;
     }
     setError(null);
-    if (hasWebSpeech) startWebSpeech();
-    else void startMediaRecorder();
+    void startMediaRecorder();
   };
 
   const send = async (e: FormEvent) => {
@@ -862,7 +853,7 @@ function ChatPage() {
                 <button
                   type="button"
                   onClick={toggleMic}
-                  disabled={!speechSupported || transcribing}
+                  disabled={!micSupported || transcribing}
                   className={`grid h-9 w-9 place-items-center rounded-xl border transition ${
                     listening
                       ? "animate-pulse border-destructive bg-destructive text-destructive-foreground"
@@ -870,7 +861,7 @@ function ChatPage() {
                   }`}
                   aria-label="Voice input"
                   title={
-                    !speechSupported
+                    !micSupported
                       ? "Not supported in this browser"
                       : transcribing
                         ? "Transcribing…"
