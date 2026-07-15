@@ -1191,59 +1191,105 @@ function ChatPage() {
                 </span>
               </div>
             )}
-            <form
-              onSubmit={send}
-              className="group relative flex items-end gap-2 rounded-2xl border border-border bg-[var(--surface-elevated)] p-2 shadow-elegant transition focus-within:border-ring focus-within:shadow-glow"
-            >
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    send(e as unknown as FormEvent);
-                  }
-                }}
-                rows={1}
-                placeholder={T.inputPlaceholder}
-                className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none"
-              />
-              <div className="flex items-center gap-1.5 pr-1 pb-1">
+            {listening ? (
+              <div className="flex items-center gap-2 rounded-2xl border border-destructive/50 bg-[var(--surface-elevated)] p-2 pl-3 shadow-glow">
+                <button
+                  type="button"
+                  onClick={cancelRecording}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground transition hover:text-foreground"
+                  aria-label={T.voiceCancel}
+                  title={T.voiceCancel}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div
+                    className="flex h-9 flex-1 items-center gap-[3px]"
+                    aria-hidden
+                  >
+                    {recordingLevels.map((v, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-block w-[3px] rounded-full bg-destructive/70 transition-[height] duration-75"
+                        style={{
+                          height: `${Math.max(6, Math.round(v * 32))}px`,
+                          opacity: 0.5 + v * 0.5,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <span className="shrink-0 tabular-nums text-xs font-medium text-muted-foreground">
+                    {Math.floor(recordSecs / 60)}:{String(recordSecs % 60).padStart(2, "0")}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={toggleMic}
-                  disabled={!micSupported || transcribing}
-                  className={`grid h-9 w-9 place-items-center rounded-xl border transition ${
-                    listening
-                      ? "animate-pulse border-destructive bg-destructive text-destructive-foreground"
-                      : "border-border bg-background text-foreground hover:border-ring disabled:opacity-40"
-                  }`}
-                  aria-label="Voice input"
-                  title={
-                    !micSupported
-                      ? "Not supported in this browser"
-                      : transcribing
-                        ? "Transcribing…"
-                        : listening
-                          ? "Stop recording"
-                          : "Voice input"
-                  }
+                  className="grid h-11 w-11 shrink-0 animate-pulse place-items-center rounded-full bg-destructive text-destructive-foreground shadow-glow"
+                  aria-label={T.voiceStop}
+                  title={T.voiceStop}
                 >
-                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
-                  className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                  aria-label="Send message"
-                >
-                  <Send className="h-4 w-4" />
+                  <Square className="h-4 w-4 fill-current" />
                 </button>
               </div>
-            </form>
+            ) : (
+              <form
+                onSubmit={send}
+                className="group relative flex items-end gap-2 rounded-2xl border border-border bg-[var(--surface-elevated)] p-2 shadow-elegant transition focus-within:border-ring focus-within:shadow-glow"
+              >
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      send(e as unknown as FormEvent);
+                    }
+                  }}
+                  rows={1}
+                  placeholder={transcribing ? "Transcribing…" : T.inputPlaceholder}
+                  disabled={transcribing}
+                  className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none disabled:opacity-70"
+                />
+                <div className="flex items-center gap-1.5 pr-1 pb-1">
+                  <button
+                    type="button"
+                    onClick={toggleMic}
+                    disabled={!micSupported || transcribing}
+                    className="grid h-9 w-9 place-items-center rounded-full border border-border bg-background text-foreground transition hover:border-ring disabled:opacity-40"
+                    aria-label="Voice input"
+                    title={
+                      !micSupported
+                        ? "Not supported in this browser"
+                        : transcribing
+                          ? "Transcribing…"
+                          : "Voice input"
+                    }
+                  >
+                    <Mic className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
+                    className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                    aria-label="Send message"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </div>
+              </form>
+            )}
             <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              {T.footerNote}
+              Made with 💖 by{" "}
+              <a
+                href={T.footerAuthorUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {T.footerAuthorLabel}
+              </a>
             </p>
           </div>
         </div>
