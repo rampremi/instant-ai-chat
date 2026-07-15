@@ -65,6 +65,7 @@ export const Route = createFileRoute("/api/chat")({
           model?: string;
           messages?: Array<{ role: string; content: string }>;
           proPassword?: string;
+          stream?: boolean;
         };
         try {
           body = await request.json();
@@ -98,6 +99,7 @@ export const Route = createFileRoute("/api/chat")({
 
         const requested = isChatCapable(body.model) ? body.model : "meta/llama-3.3-70b-instruct";
         const candidates = [requested, ...fallbackChain(requested)];
+        const wantStream = body.stream !== false;
         let lastStatus = 0;
         let lastText = "";
 
@@ -112,24 +114,40 @@ export const Route = createFileRoute("/api/chat")({
                   headers: {
                     "Content-Type": "application/json",
                     Authorization: `Bearer ${key}`,
-                    Accept: "application/json",
+                    Accept: wantStream ? "text/event-stream" : "application/json",
                   },
                   body: JSON.stringify({
                     model,
                     messages: body.messages,
                     temperature: 0.7,
                     max_tokens: 1024,
-                    stream: false,
+                    stream: wantStream,
                   }),
                 },
               );
 
-              if (res.ok) {
+              if (res.ok && !wantStream) {
                 const json = (await res.json()) as {
                   choices?: Array<{ message?: { content?: string } }>;
                 };
                 const content = json.choices?.[0]?.message?.content ?? "";
                 return Response.json({ content, model, cooldownMs, isPro, isAdmin });
+              }
+
+              if (res.ok && wantStream && res.body) {
+                // Proxy the SSE stream to the client. Meta (model/cooldown) rides in headers.
+                return new Response(res.body, {
+                  status: 200,
+                  headers: {
+                    "Content-Type": "text/event-stream; charset=utf-8",
+                    "Cache-Control": "no-cache, no-transform",
+                    Connection: "keep-alive",
+                    "X-Rampremi-Model": model,
+                    "X-Rampremi-Cooldown-Ms": String(cooldownMs),
+                    "X-Rampremi-Is-Pro": isPro ? "1" : "0",
+                    "X-Rampremi-Is-Admin": isAdmin ? "1" : "0",
+                  },
+                });
               }
 
               lastStatus = res.status;
