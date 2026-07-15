@@ -263,12 +263,16 @@ function ChatPage() {
   // Assume supported until hydration confirms otherwise — avoids SSR/client
   // mismatch on the mic button's disabled/title attrs.
   const [micSupported, setMicSupported] = useState(true);
+  const [speechRecogSupported, setSpeechRecogSupported] = useState(false);
   useEffect(() => {
     const ok =
       typeof window !== "undefined" &&
       typeof (window as any).MediaRecorder !== "undefined" &&
       !!navigator.mediaDevices?.getUserMedia;
     setMicSupported(ok);
+    const SR =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    setSpeechRecogSupported(!!SR);
   }, []);
 
   const appendTranscript = (text: string) => {
@@ -280,6 +284,78 @@ function ChatPage() {
   const stopStream = () => {
     mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
     mediaStreamRef.current = null;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    try {
+      audioCtxRef.current?.close();
+    } catch {}
+    audioCtxRef.current = null;
+    analyserRef.current = null;
+    if (recTimerRef.current) clearInterval(recTimerRef.current);
+    recTimerRef.current = null;
+  };
+
+  const startWaveform = (stream: MediaStream) => {
+    try {
+      const AC =
+        (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return;
+      const ctx: AudioContext = new AC();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.7;
+      analyserRef.current = analyser;
+      source.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      const BARS = 28;
+      const tick = () => {
+        if (!analyserRef.current) return;
+        analyser.getByteFrequencyData(buf);
+        const step = Math.floor(buf.length / BARS) || 1;
+        const levels: number[] = [];
+        for (let i = 0; i < BARS; i++) {
+          let s = 0;
+          for (let j = 0; j < step; j++) s += buf[i * step + j] ?? 0;
+          const avg = s / step / 255;
+          levels.push(Math.min(1, Math.pow(avg, 0.7) * 1.4));
+        }
+        setRecordingLevels(levels);
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (err) {
+      console.warn("[mic] waveform init failed", err);
+    }
+  };
+
+  const startSpeechRecognition = () => {
+    const SR: any =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    try {
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || "en-US";
+      speechFinalRef.current = "";
+      rec.onresult = (e: any) => {
+        let finalText = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript;
+        }
+        if (finalText) speechFinalRef.current += finalText;
+      };
+      rec.onerror = (ev: any) => {
+        console.warn("[speech]", ev?.error);
+      };
+      speechRecogRef.current = rec;
+      rec.start();
+    } catch (err) {
+      console.warn("[speech] init failed", err);
+    }
   };
 
   const startMediaRecorder = async () => {
@@ -301,6 +377,14 @@ function ChatPage() {
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
+      cancelRecordingRef.current = false;
+      startWaveform(stream);
+      startSpeechRecognition();
+      recStartRef.current = Date.now();
+      setRecordSecs(0);
+      recTimerRef.current = setInterval(() => {
+        setRecordSecs(Math.floor((Date.now() - recStartRef.current) / 1000));
+      }, 250);
       const mimeCandidates = [
         "audio/webm;codecs=opus",
         "audio/webm",
@@ -324,10 +408,28 @@ function ChatPage() {
         if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
       };
       rec.onstop = async () => {
+        // Stop any parallel speech recognition
+        try {
+          speechRecogRef.current?.stop();
+        } catch {}
+        const speechText = speechFinalRef.current.trim();
+        speechRecogRef.current = null;
+        speechFinalRef.current = "";
         stopStream();
         setListening(false);
+        setRecordSecs(0);
+        setRecordingLevels(Array(28).fill(0));
         const chunks = audioChunksRef.current;
         audioChunksRef.current = [];
+        if (cancelRecordingRef.current) {
+          cancelRecordingRef.current = false;
+          return;
+        }
+        // Prefer live Web Speech result — instant, works without a server key.
+        if (speechText) {
+          appendTranscript(speechText);
+          return;
+        }
         if (chunks.length === 0) return;
         const type = chunks[0].type || chosen || "audio/webm";
         const blob = new Blob(chunks, { type });
@@ -406,6 +508,21 @@ function ChatPage() {
     }
     setError(null);
     void startMediaRecorder();
+  };
+
+  const cancelRecording = () => {
+    if (!listening) return;
+    cancelRecordingRef.current = true;
+    try {
+      speechRecogRef.current?.abort?.();
+    } catch {}
+    speechRecogRef.current = null;
+    speechFinalRef.current = "";
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {}
   };
 
   const send = async (e: FormEvent) => {
