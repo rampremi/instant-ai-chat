@@ -16,7 +16,7 @@ export const siteContent = {
   heroTitle: "Ask Rampremi",
   heroSubtitle: "Save Chat Before Leaving. Say Continue if Bot Stops",
   inputPlaceholder: "Ask Rampremi anything…",
-  footerNote: "Made with 💖 by Aradhya",
+  footerNote: "Made with ❤️ by Aradhya",
   footerAuthorLabel: "Aradhya",
   footerAuthorUrl: "https://nowaradhya.vercel.app/",
   cooldownPrefix: "You can send your next message in",
