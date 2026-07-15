@@ -1281,7 +1281,7 @@ function ChatPage() {
               </form>
             )}
             <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              Made with 💖 by{" "}
+              Made with ❤️ by{" "}
               <a
                 href={T.footerAuthorUrl}
                 target="_blank"
