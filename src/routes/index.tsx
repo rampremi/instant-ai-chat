@@ -1122,23 +1122,45 @@ function ChatPage() {
                       <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
                         <Logo className="h-7 w-7 object-cover" />
                       </div>
-                      <div className="markdown min-w-0 flex-1 text-[15px] leading-relaxed text-foreground">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                      <div className="min-w-0 flex-1">
+                        <div className="markdown text-[15px] leading-relaxed text-foreground">
+                          {m.content ? (
+                            <ReactMarkdown
+                              remarkPlugins={[remarkGfm]}
+                              rehypePlugins={[rehypeRaw]}
+                            >
+                              {normalizeBreaks(m.content)}
+                            </ReactMarkdown>
+                          ) : m.streaming ? (
+                            <span
+                              className="inline-flex items-center gap-1.5 py-1"
+                              aria-label="Thinking"
+                            >
+                              <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                              <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                              <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                            </span>
+                          ) : null}
+                          {m.streaming && m.content && (
+                            <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-foreground/60 align-middle" />
+                          )}
+                        </div>
+                        {m.model && !m.streaming && (
+                          <div
+                            className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70"
+                            title={m.model}
+                          >
+                            {tierFor(m.model) === "viral"
+                              ? "🔥 "
+                              : tierFor(m.model) === "fast"
+                                ? "⚡ "
+                                : ""}
+                            {prettyModel(m.model)}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ),
-                )}
-                {loading && (
-                  <div className="flex items-start gap-3" aria-label="Thinking">
-                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
-                      <Logo className="h-7 w-7 object-cover" />
-                    </div>
-                    <div className="flex items-center gap-1.5 py-2.5">
-                      <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                      <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                      <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                    </div>
-                  </div>
                 )}
               </div>
             )}
