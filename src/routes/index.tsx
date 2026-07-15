@@ -525,49 +525,225 @@ function ChatPage() {
     } catch {}
   };
 
+  // Streams a completion for the given conversation and appends tokens into
+  // the last assistant slot. Returns the finish_reason (or null on error).
+  const streamOnce = useCallback(
+    async (
+      convo: Msg[],
+      forModel: string,
+      onFirstToken: () => void,
+    ): Promise<{ finish: string | null; model: string; text: string }> => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let usedModel = forModel;
+      let finish: string | null = null;
+      let fullText = "";
+      let firstSeen = false;
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: forModel,
+          messages: convo
+            .filter((m) => m.role !== "system")
+            .map((m) => ({ role: m.role, content: m.content })),
+          proPassword: proPassword ?? undefined,
+          stream: true,
+        }),
+        signal: controller.signal,
+      });
+      const cdHeader = res.headers.get("X-Rampremi-Cooldown-Ms");
+      const modelHeader = res.headers.get("X-Rampremi-Model");
+      if (modelHeader) usedModel = modelHeader;
+      if (!res.ok || !res.body) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "chat-failed");
+      }
+      if (cdHeader) {
+        const ms = Number(cdHeader);
+        if (Number.isFinite(ms) && ms > 0) {
+          setCooldownEnd(Date.now() + ms);
+          setNowTs(Date.now());
+        }
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf("\n")) !== -1) {
+          const raw = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!raw.startsWith("data:")) continue;
+          const payload = raw.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const j = JSON.parse(payload) as {
+              choices?: Array<{
+                delta?: { content?: string };
+                finish_reason?: string | null;
+              }>;
+            };
+            const ch = j.choices?.[0];
+            const delta = ch?.delta?.content;
+            if (delta) {
+              if (!firstSeen) {
+                firstSeen = true;
+                onFirstToken();
+              }
+              fullText += delta;
+              setMessages((prev) => {
+                const copy = prev.slice();
+                for (let i = copy.length - 1; i >= 0; i--) {
+                  if (copy[i].role === "assistant" && copy[i].streaming) {
+                    copy[i] = {
+                      ...copy[i],
+                      content: copy[i].content + delta,
+                      model: usedModel,
+                    };
+                    break;
+                  }
+                }
+                return copy;
+              });
+            }
+            if (ch?.finish_reason) finish = ch.finish_reason;
+          } catch {
+            /* ignore malformed line */
+          }
+        }
+      }
+      abortRef.current = null;
+      return { finish, model: usedModel, text: fullText };
+    },
+    [proPassword],
+  );
+
+  const clearSlowTimer = () => {
+    if (slowTimerRef.current) clearTimeout(slowTimerRef.current);
+    slowTimerRef.current = null;
+  };
+
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = input.trim();
     if (!text || loading || !model) return;
     if (cooldownEnd > Date.now()) return;
     setError(null);
-    const next: Msg[] = [...messages, { role: "user", content: text }];
-    setMessages(next);
+    const userMsg: Msg = { role: "user", content: text };
+    const placeholder: Msg = {
+      role: "assistant",
+      content: "",
+      model,
+      streaming: true,
+    };
+    const baseConvo: Msg[] = [...messages, userMsg];
+    setMessages([...baseConvo, placeholder]);
     setInput("");
     setLoading(true);
+
+    // If no first token in 15s, offer to switch to the fastest model.
+    clearSlowTimer();
+    slowTimerRef.current = setTimeout(() => {
+      if (models.length > 0 && models[0] !== model) setShowSlow(true);
+    }, 15000);
+
+    let usedModel = model;
+    let assistantText = "";
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          messages: next.filter((m) => m.role !== "system"),
-          proPassword: proPassword ?? undefined,
-        }),
+      let convo = baseConvo;
+      let result = await streamOnce(convo, model, () => clearSlowTimer());
+      usedModel = result.model;
+      assistantText = result.text;
+      // Auto-continue on length-based truncation, up to 3 times.
+      let attempts = 0;
+      while (result.finish === "length" && attempts < 3) {
+        attempts += 1;
+        convo = [
+          ...baseConvo,
+          { role: "assistant", content: assistantText },
+          {
+            role: "user",
+            content:
+              "Continue exactly where you left off. Do not repeat any words. Do not restart or re-introduce.",
+          },
+        ];
+        result = await streamOnce(convo, usedModel, () => {});
+        assistantText += result.text;
+        usedModel = result.model;
+      }
+      // Finalize the assistant message (drop streaming flag).
+      setMessages((prev) => {
+        const copy = prev.slice();
+        for (let i = copy.length - 1; i >= 0; i--) {
+          if (copy[i].role === "assistant" && copy[i].streaming) {
+            copy[i] = { ...copy[i], streaming: false, model: usedModel };
+            break;
+          }
+        }
+        return copy;
       });
-      const data = (await res.json()) as {
-        content?: string;
-        error?: string;
-        cooldownMs?: number;
-      };
-      if (!res.ok) {
-        console.error("[chat] server error:", data.error);
-        setError(T.errorGeneric);
-        setMessages(messages);
-        setInput(text);
-      } else {
-        setMessages([...next, { role: "assistant", content: data.content ?? "" }]);
-        const cd = data.cooldownMs ?? currentCooldownS * 1000;
-        setCooldownEnd(Date.now() + cd);
+      // Cooldown fallback if header not set.
+      if (cooldownEnd <= Date.now() && !isAdmin) {
+        setCooldownEnd(Date.now() + currentCooldownS * 1000);
         setNowTs(Date.now());
       }
-    } catch (err) {
-      console.error("[chat] network error:", err);
-      setError(T.errorGeneric);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("[chat] stream error:", err);
+        setError(T.errorGeneric);
+      }
+      // Roll back placeholder + user message so they can retry.
       setMessages(messages);
       setInput(text);
     } finally {
+      clearSlowTimer();
       setLoading(false);
+    }
+  };
+
+  const switchToFastest = async () => {
+    if (slowSwitching) return;
+    const fastest = models[0];
+    if (!fastest || fastest === model) {
+      setShowSlow(false);
+      return;
+    }
+    setSlowSwitching(true);
+    // Abort in-flight stream, then retry the same last user turn on the fastest model.
+    try {
+      abortRef.current?.abort();
+    } catch {}
+    // Drop any streaming placeholder that's still empty.
+    setMessages((prev) => {
+      const copy = prev.slice();
+      const last = copy[copy.length - 1];
+      if (last && last.role === "assistant" && last.streaming && !last.content) {
+        copy.pop();
+      }
+      return copy;
+    });
+    // Record the model switch as a system chip.
+    setMessages((prev) => [
+      ...prev,
+      { role: "system", content: `__model_switch__:${fastest}` },
+    ]);
+    setModel(fastest);
+    setShowSlow(false);
+    setSlowSwitching(false);
+
+    // Find the last user message and re-send it.
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser) {
+      setInput(lastUser.content);
+      // Give React a tick so `model` state settles, then submit.
+      setTimeout(() => {
+        const fakeEvent = { preventDefault: () => {} } as FormEvent;
+        void send(fakeEvent);
+      }, 40);
     }
   };
 
