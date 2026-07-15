@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Mic,
-  MicOff,
   Send,
   Sun,
   Moon,
@@ -19,17 +18,24 @@ import {
   Save,
   Copy,
   User,
+  Square,
 } from "lucide-react";
 import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import rehypeRaw from "rehype-raw";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
 });
 
-type Msg = { role: "user" | "assistant" | "system"; content: string };
+type Msg = {
+  role: "user" | "assistant" | "system";
+  content: string;
+  model?: string;
+  streaming?: boolean;
+};
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
 const WHATSAPP_URL = T.whatsappUrl;
@@ -115,6 +121,12 @@ function prettyModel(id: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// Normalize `<br>` and similar so rehype-raw renders line breaks
+// consistently, including inside GFM table cells.
+function normalizeBreaks(src: string): string {
+  return src.replace(/<\s*br\s*\/?\s*>/gi, "<br />");
+}
+
 function ChatPage() {
   const { theme, toggle } = useTheme();
   const [models, setModels] = useState<string[]>([]);
@@ -145,6 +157,25 @@ function ChatPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const [transcribing, setTranscribing] = useState(false);
+  // Voice recording UX
+  const [recordingLevels, setRecordingLevels] = useState<number[]>(() =>
+    Array(28).fill(0),
+  );
+  const [recordSecs, setRecordSecs] = useState(0);
+  const cancelRecordingRef = useRef(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const recStartRef = useRef(0);
+  const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speechRecogRef = useRef<any>(null);
+  const speechFinalRef = useRef<string>("");
+
+  // Streaming/slow-model state
+  const abortRef = useRef<AbortController | null>(null);
+  const [showSlow, setShowSlow] = useState(false);
+  const [slowSwitching, setSlowSwitching] = useState(false);
+  const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
@@ -214,7 +245,12 @@ function ChatPage() {
   }, [messages.length]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+    const el = scrollRef.current;
+    if (!el) return;
+    // Only follow the bottom if the user is already near the bottom, so we
+    // don't yank them back while they're scrolling to read earlier content.
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (nearBottom) el.scrollTop = el.scrollHeight;
   }, [messages, loading]);
 
   useEffect(() => {
