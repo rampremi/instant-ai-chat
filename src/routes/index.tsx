@@ -1423,6 +1423,33 @@ function ChatPage() {
           </div>
         </div>
       )}
+
+      {showSlow && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-[var(--surface-elevated)] p-5 shadow-glow">
+            <div className="mb-2 flex items-center gap-2">
+              <Zap className="h-4 w-4 text-accent" />
+              <h2 className="text-display text-base font-semibold">{T.slowModelTitle}</h2>
+            </div>
+            <p className="mb-4 text-sm text-muted-foreground">{T.slowModelBody}</p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowSlow(false)}
+                className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium hover:border-ring"
+              >
+                {T.slowModelCancel}
+              </button>
+              <button
+                onClick={switchToFastest}
+                disabled={slowSwitching}
+                className="flex-1 rounded-lg bg-gradient-accent px-3 py-2 text-sm font-medium text-primary-foreground shadow-glow hover:brightness-110 disabled:opacity-60"
+              >
+                {T.slowModelConfirm}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </div>
   );
 }
