@@ -1,8 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { useEffect, useRef, useState, type FormEvent } from "react";
+import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
 import {
   Mic,
-  MicOff,
   Send,
   Sun,
   Moon,
@@ -19,17 +18,24 @@ import {
   Save,
   Copy,
   User,
+  Square,
 } from "lucide-react";
 import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
+import rehypeRaw from "rehype-raw";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
 });
 
-type Msg = { role: "user" | "assistant" | "system"; content: string };
+type Msg = {
+  role: "user" | "assistant" | "system";
+  content: string;
+  model?: string;
+  streaming?: boolean;
+};
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
 const WHATSAPP_URL = T.whatsappUrl;
@@ -115,6 +121,12 @@ function prettyModel(id: string): string {
     .replace(/\b\w/g, (c) => c.toUpperCase());
 }
 
+// Normalize `<br>` and similar so rehype-raw renders line breaks
+// consistently, including inside GFM table cells.
+function normalizeBreaks(src: string): string {
+  return src.replace(/<\s*br\s*\/?\s*>/gi, "<br />");
+}
+
 function ChatPage() {
   const { theme, toggle } = useTheme();
   const [models, setModels] = useState<string[]>([]);
@@ -145,6 +157,25 @@ function ChatPage() {
   const mediaStreamRef = useRef<MediaStream | null>(null);
   const audioChunksRef = useRef<Blob[]>([]);
   const [transcribing, setTranscribing] = useState(false);
+  // Voice recording UX
+  const [recordingLevels, setRecordingLevels] = useState<number[]>(() =>
+    Array(28).fill(0),
+  );
+  const [recordSecs, setRecordSecs] = useState(0);
+  const cancelRecordingRef = useRef(false);
+  const audioCtxRef = useRef<AudioContext | null>(null);
+  const analyserRef = useRef<AnalyserNode | null>(null);
+  const rafRef = useRef<number | null>(null);
+  const recStartRef = useRef(0);
+  const recTimerRef = useRef<ReturnType<typeof setInterval> | null>(null);
+  const speechRecogRef = useRef<any>(null);
+  const speechFinalRef = useRef<string>("");
+
+  // Streaming/slow-model state
+  const abortRef = useRef<AbortController | null>(null);
+  const [showSlow, setShowSlow] = useState(false);
+  const [slowSwitching, setSlowSwitching] = useState(false);
+  const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
@@ -214,7 +245,12 @@ function ChatPage() {
   }, [messages.length]);
 
   useEffect(() => {
-    scrollRef.current?.scrollTo({ top: scrollRef.current.scrollHeight });
+    const el = scrollRef.current;
+    if (!el) return;
+    // Only follow the bottom if the user is already near the bottom, so we
+    // don't yank them back while they're scrolling to read earlier content.
+    const nearBottom = el.scrollHeight - el.scrollTop - el.clientHeight < 160;
+    if (nearBottom) el.scrollTop = el.scrollHeight;
   }, [messages, loading]);
 
   useEffect(() => {
@@ -227,12 +263,16 @@ function ChatPage() {
   // Assume supported until hydration confirms otherwise — avoids SSR/client
   // mismatch on the mic button's disabled/title attrs.
   const [micSupported, setMicSupported] = useState(true);
+  const [speechRecogSupported, setSpeechRecogSupported] = useState(false);
   useEffect(() => {
     const ok =
       typeof window !== "undefined" &&
       typeof (window as any).MediaRecorder !== "undefined" &&
       !!navigator.mediaDevices?.getUserMedia;
     setMicSupported(ok);
+    const SR =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    setSpeechRecogSupported(!!SR);
   }, []);
 
   const appendTranscript = (text: string) => {
@@ -244,6 +284,78 @@ function ChatPage() {
   const stopStream = () => {
     mediaStreamRef.current?.getTracks().forEach((tr) => tr.stop());
     mediaStreamRef.current = null;
+    if (rafRef.current) cancelAnimationFrame(rafRef.current);
+    rafRef.current = null;
+    try {
+      audioCtxRef.current?.close();
+    } catch {}
+    audioCtxRef.current = null;
+    analyserRef.current = null;
+    if (recTimerRef.current) clearInterval(recTimerRef.current);
+    recTimerRef.current = null;
+  };
+
+  const startWaveform = (stream: MediaStream) => {
+    try {
+      const AC =
+        (window as any).AudioContext || (window as any).webkitAudioContext;
+      if (!AC) return;
+      const ctx: AudioContext = new AC();
+      audioCtxRef.current = ctx;
+      const source = ctx.createMediaStreamSource(stream);
+      const analyser = ctx.createAnalyser();
+      analyser.fftSize = 512;
+      analyser.smoothingTimeConstant = 0.7;
+      analyserRef.current = analyser;
+      source.connect(analyser);
+      const buf = new Uint8Array(analyser.frequencyBinCount);
+      const BARS = 28;
+      const tick = () => {
+        if (!analyserRef.current) return;
+        analyser.getByteFrequencyData(buf);
+        const step = Math.floor(buf.length / BARS) || 1;
+        const levels: number[] = [];
+        for (let i = 0; i < BARS; i++) {
+          let s = 0;
+          for (let j = 0; j < step; j++) s += buf[i * step + j] ?? 0;
+          const avg = s / step / 255;
+          levels.push(Math.min(1, Math.pow(avg, 0.7) * 1.4));
+        }
+        setRecordingLevels(levels);
+        rafRef.current = requestAnimationFrame(tick);
+      };
+      tick();
+    } catch (err) {
+      console.warn("[mic] waveform init failed", err);
+    }
+  };
+
+  const startSpeechRecognition = () => {
+    const SR: any =
+      (window as any).SpeechRecognition || (window as any).webkitSpeechRecognition;
+    if (!SR) return;
+    try {
+      const rec = new SR();
+      rec.continuous = true;
+      rec.interimResults = true;
+      rec.lang = navigator.language || "en-US";
+      speechFinalRef.current = "";
+      rec.onresult = (e: any) => {
+        let finalText = "";
+        for (let i = e.resultIndex; i < e.results.length; i++) {
+          const r = e.results[i];
+          if (r.isFinal) finalText += r[0].transcript;
+        }
+        if (finalText) speechFinalRef.current += finalText;
+      };
+      rec.onerror = (ev: any) => {
+        console.warn("[speech]", ev?.error);
+      };
+      speechRecogRef.current = rec;
+      rec.start();
+    } catch (err) {
+      console.warn("[speech] init failed", err);
+    }
   };
 
   const startMediaRecorder = async () => {
@@ -265,6 +377,14 @@ function ChatPage() {
       }
       const stream = await navigator.mediaDevices.getUserMedia({ audio: true });
       mediaStreamRef.current = stream;
+      cancelRecordingRef.current = false;
+      startWaveform(stream);
+      startSpeechRecognition();
+      recStartRef.current = Date.now();
+      setRecordSecs(0);
+      recTimerRef.current = setInterval(() => {
+        setRecordSecs(Math.floor((Date.now() - recStartRef.current) / 1000));
+      }, 250);
       const mimeCandidates = [
         "audio/webm;codecs=opus",
         "audio/webm",
@@ -288,10 +408,28 @@ function ChatPage() {
         if (e.data && e.data.size > 0) audioChunksRef.current.push(e.data);
       };
       rec.onstop = async () => {
+        // Stop any parallel speech recognition
+        try {
+          speechRecogRef.current?.stop();
+        } catch {}
+        const speechText = speechFinalRef.current.trim();
+        speechRecogRef.current = null;
+        speechFinalRef.current = "";
         stopStream();
         setListening(false);
+        setRecordSecs(0);
+        setRecordingLevels(Array(28).fill(0));
         const chunks = audioChunksRef.current;
         audioChunksRef.current = [];
+        if (cancelRecordingRef.current) {
+          cancelRecordingRef.current = false;
+          return;
+        }
+        // Prefer live Web Speech result — instant, works without a server key.
+        if (speechText) {
+          appendTranscript(speechText);
+          return;
+        }
         if (chunks.length === 0) return;
         const type = chunks[0].type || chosen || "audio/webm";
         const blob = new Blob(chunks, { type });
@@ -372,49 +510,240 @@ function ChatPage() {
     void startMediaRecorder();
   };
 
+  const cancelRecording = () => {
+    if (!listening) return;
+    cancelRecordingRef.current = true;
+    try {
+      speechRecogRef.current?.abort?.();
+    } catch {}
+    speechRecogRef.current = null;
+    speechFinalRef.current = "";
+    try {
+      if (mediaRecorderRef.current && mediaRecorderRef.current.state !== "inactive") {
+        mediaRecorderRef.current.stop();
+      }
+    } catch {}
+  };
+
+  // Streams a completion for the given conversation and appends tokens into
+  // the last assistant slot. Returns the finish_reason (or null on error).
+  const streamOnce = useCallback(
+    async (
+      convo: Msg[],
+      forModel: string,
+      onFirstToken: () => void,
+    ): Promise<{ finish: string | null; model: string; text: string }> => {
+      const controller = new AbortController();
+      abortRef.current = controller;
+      let usedModel = forModel;
+      let finish: string | null = null;
+      let fullText = "";
+      let firstSeen = false;
+      const res = await fetch("/api/chat", {
+        method: "POST",
+        headers: { "Content-Type": "application/json" },
+        body: JSON.stringify({
+          model: forModel,
+          messages: convo
+            .filter((m) => m.role !== "system")
+            .map((m) => ({ role: m.role, content: m.content })),
+          proPassword: proPassword ?? undefined,
+          stream: true,
+        }),
+        signal: controller.signal,
+      });
+      const cdHeader = res.headers.get("X-Rampremi-Cooldown-Ms");
+      const modelHeader = res.headers.get("X-Rampremi-Model");
+      if (modelHeader) usedModel = modelHeader;
+      if (!res.ok || !res.body) {
+        const data = (await res.json().catch(() => ({}))) as { error?: string };
+        throw new Error(data.error || "chat-failed");
+      }
+      if (cdHeader) {
+        const ms = Number(cdHeader);
+        if (Number.isFinite(ms) && ms > 0) {
+          setCooldownEnd(Date.now() + ms);
+          setNowTs(Date.now());
+        }
+      }
+      const reader = res.body.getReader();
+      const decoder = new TextDecoder();
+      let buf = "";
+      while (true) {
+        const { value, done } = await reader.read();
+        if (done) break;
+        buf += decoder.decode(value, { stream: true });
+        let idx: number;
+        while ((idx = buf.indexOf("\n")) !== -1) {
+          const raw = buf.slice(0, idx).trim();
+          buf = buf.slice(idx + 1);
+          if (!raw.startsWith("data:")) continue;
+          const payload = raw.slice(5).trim();
+          if (!payload || payload === "[DONE]") continue;
+          try {
+            const j = JSON.parse(payload) as {
+              choices?: Array<{
+                delta?: { content?: string };
+                finish_reason?: string | null;
+              }>;
+            };
+            const ch = j.choices?.[0];
+            const delta = ch?.delta?.content;
+            if (delta) {
+              if (!firstSeen) {
+                firstSeen = true;
+                onFirstToken();
+              }
+              fullText += delta;
+              setMessages((prev) => {
+                const copy = prev.slice();
+                for (let i = copy.length - 1; i >= 0; i--) {
+                  if (copy[i].role === "assistant" && copy[i].streaming) {
+                    copy[i] = {
+                      ...copy[i],
+                      content: copy[i].content + delta,
+                      model: usedModel,
+                    };
+                    break;
+                  }
+                }
+                return copy;
+              });
+            }
+            if (ch?.finish_reason) finish = ch.finish_reason;
+          } catch {
+            /* ignore malformed line */
+          }
+        }
+      }
+      abortRef.current = null;
+      return { finish, model: usedModel, text: fullText };
+    },
+    [proPassword],
+  );
+
+  const clearSlowTimer = () => {
+    if (slowTimerRef.current) clearTimeout(slowTimerRef.current);
+    slowTimerRef.current = null;
+  };
+
   const send = async (e: FormEvent) => {
     e.preventDefault();
     const text = input.trim();
     if (!text || loading || !model) return;
     if (cooldownEnd > Date.now()) return;
     setError(null);
-    const next: Msg[] = [...messages, { role: "user", content: text }];
-    setMessages(next);
+    const userMsg: Msg = { role: "user", content: text };
+    const placeholder: Msg = {
+      role: "assistant",
+      content: "",
+      model,
+      streaming: true,
+    };
+    const baseConvo: Msg[] = [...messages, userMsg];
+    setMessages([...baseConvo, placeholder]);
     setInput("");
     setLoading(true);
+
+    // If no first token in 15s, offer to switch to the fastest model.
+    clearSlowTimer();
+    slowTimerRef.current = setTimeout(() => {
+      if (models.length > 0 && models[0] !== model) setShowSlow(true);
+    }, 15000);
+
+    let usedModel = model;
+    let assistantText = "";
     try {
-      const res = await fetch("/api/chat", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          model,
-          messages: next.filter((m) => m.role !== "system"),
-          proPassword: proPassword ?? undefined,
-        }),
+      let convo = baseConvo;
+      let result = await streamOnce(convo, model, () => clearSlowTimer());
+      usedModel = result.model;
+      assistantText = result.text;
+      // Auto-continue on length-based truncation, up to 3 times.
+      let attempts = 0;
+      while (result.finish === "length" && attempts < 3) {
+        attempts += 1;
+        convo = [
+          ...baseConvo,
+          { role: "assistant", content: assistantText },
+          {
+            role: "user",
+            content:
+              "Continue exactly where you left off. Do not repeat any words. Do not restart or re-introduce.",
+          },
+        ];
+        result = await streamOnce(convo, usedModel, () => {});
+        assistantText += result.text;
+        usedModel = result.model;
+      }
+      // Finalize the assistant message (drop streaming flag).
+      setMessages((prev) => {
+        const copy = prev.slice();
+        for (let i = copy.length - 1; i >= 0; i--) {
+          if (copy[i].role === "assistant" && copy[i].streaming) {
+            copy[i] = { ...copy[i], streaming: false, model: usedModel };
+            break;
+          }
+        }
+        return copy;
       });
-      const data = (await res.json()) as {
-        content?: string;
-        error?: string;
-        cooldownMs?: number;
-      };
-      if (!res.ok) {
-        console.error("[chat] server error:", data.error);
-        setError(T.errorGeneric);
-        setMessages(messages);
-        setInput(text);
-      } else {
-        setMessages([...next, { role: "assistant", content: data.content ?? "" }]);
-        const cd = data.cooldownMs ?? currentCooldownS * 1000;
-        setCooldownEnd(Date.now() + cd);
+      // Cooldown fallback if header not set.
+      if (cooldownEnd <= Date.now() && !isAdmin) {
+        setCooldownEnd(Date.now() + currentCooldownS * 1000);
         setNowTs(Date.now());
       }
-    } catch (err) {
-      console.error("[chat] network error:", err);
-      setError(T.errorGeneric);
+    } catch (err: any) {
+      if (err?.name !== "AbortError") {
+        console.error("[chat] stream error:", err);
+        setError(T.errorGeneric);
+      }
+      // Roll back placeholder + user message so they can retry.
       setMessages(messages);
       setInput(text);
     } finally {
+      clearSlowTimer();
       setLoading(false);
+    }
+  };
+
+  const switchToFastest = async () => {
+    if (slowSwitching) return;
+    const fastest = models[0];
+    if (!fastest || fastest === model) {
+      setShowSlow(false);
+      return;
+    }
+    setSlowSwitching(true);
+    // Abort in-flight stream, then retry the same last user turn on the fastest model.
+    try {
+      abortRef.current?.abort();
+    } catch {}
+    // Drop any streaming placeholder that's still empty.
+    setMessages((prev) => {
+      const copy = prev.slice();
+      const last = copy[copy.length - 1];
+      if (last && last.role === "assistant" && last.streaming && !last.content) {
+        copy.pop();
+      }
+      return copy;
+    });
+    // Record the model switch as a system chip.
+    setMessages((prev) => [
+      ...prev,
+      { role: "system", content: `__model_switch__:${fastest}` },
+    ]);
+    setModel(fastest);
+    setShowSlow(false);
+    setSlowSwitching(false);
+
+    // Find the last user message and re-send it.
+    const lastUser = [...messages].reverse().find((m) => m.role === "user");
+    if (lastUser) {
+      setInput(lastUser.content);
+      // Give React a tick so `model` state settles, then submit.
+      setTimeout(() => {
+        const fakeEvent = { preventDefault: () => {} } as FormEvent;
+        void send(fakeEvent);
+      }, 40);
     }
   };
 
@@ -793,23 +1122,45 @@ function ChatPage() {
                       <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
                         <Logo className="h-7 w-7 object-cover" />
                       </div>
-                      <div className="markdown min-w-0 flex-1 text-[15px] leading-relaxed text-foreground">
-                        <ReactMarkdown remarkPlugins={[remarkGfm]}>{m.content}</ReactMarkdown>
+                      <div className="min-w-0 flex-1">
+                        <div className="markdown text-[15px] leading-relaxed text-foreground">
+                          {m.content ? (
+                            <ReactMarkdown
+                              remarkPlugins={[remarkGfm]}
+                              rehypePlugins={[rehypeRaw]}
+                            >
+                              {normalizeBreaks(m.content)}
+                            </ReactMarkdown>
+                          ) : m.streaming ? (
+                            <span
+                              className="inline-flex items-center gap-1.5 py-1"
+                              aria-label="Thinking"
+                            >
+                              <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                              <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                              <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
+                            </span>
+                          ) : null}
+                          {m.streaming && m.content && (
+                            <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-foreground/60 align-middle" />
+                          )}
+                        </div>
+                        {m.model && !m.streaming && (
+                          <div
+                            className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70"
+                            title={m.model}
+                          >
+                            {tierFor(m.model) === "viral"
+                              ? "🔥 "
+                              : tierFor(m.model) === "fast"
+                                ? "⚡ "
+                                : ""}
+                            {prettyModel(m.model)}
+                          </div>
+                        )}
                       </div>
                     </div>
                   ),
-                )}
-                {loading && (
-                  <div className="flex items-start gap-3" aria-label="Thinking">
-                    <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center overflow-hidden rounded-lg bg-black">
-                      <Logo className="h-7 w-7 object-cover" />
-                    </div>
-                    <div className="flex items-center gap-1.5 py-2.5">
-                      <span className="rp-dot-bounce h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                      <span className="rp-dot-bounce d2 h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                      <span className="rp-dot-bounce d3 h-1.5 w-1.5 rounded-full bg-foreground/60" />
-                    </div>
-                  </div>
                 )}
               </div>
             )}
@@ -840,59 +1191,105 @@ function ChatPage() {
                 </span>
               </div>
             )}
-            <form
-              onSubmit={send}
-              className="group relative flex items-end gap-2 rounded-2xl border border-border bg-[var(--surface-elevated)] p-2 shadow-elegant transition focus-within:border-ring focus-within:shadow-glow"
-            >
-              <textarea
-                ref={textareaRef}
-                value={input}
-                onChange={(e) => setInput(e.target.value)}
-                onKeyDown={(e) => {
-                  if (e.key === "Enter" && !e.shiftKey) {
-                    e.preventDefault();
-                    send(e as unknown as FormEvent);
-                  }
-                }}
-                rows={1}
-                placeholder={T.inputPlaceholder}
-                className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none"
-              />
-              <div className="flex items-center gap-1.5 pr-1 pb-1">
+            {listening ? (
+              <div className="flex items-center gap-2 rounded-2xl border border-destructive/50 bg-[var(--surface-elevated)] p-2 pl-3 shadow-glow">
+                <button
+                  type="button"
+                  onClick={cancelRecording}
+                  className="grid h-9 w-9 shrink-0 place-items-center rounded-full border border-border bg-background text-muted-foreground transition hover:text-foreground"
+                  aria-label={T.voiceCancel}
+                  title={T.voiceCancel}
+                >
+                  <X className="h-4 w-4" />
+                </button>
+                <div className="flex min-w-0 flex-1 items-center gap-3">
+                  <div
+                    className="flex h-9 flex-1 items-center gap-[3px]"
+                    aria-hidden
+                  >
+                    {recordingLevels.map((v, idx) => (
+                      <span
+                        key={idx}
+                        className="inline-block w-[3px] rounded-full bg-destructive/70 transition-[height] duration-75"
+                        style={{
+                          height: `${Math.max(6, Math.round(v * 32))}px`,
+                          opacity: 0.5 + v * 0.5,
+                        }}
+                      />
+                    ))}
+                  </div>
+                  <span className="shrink-0 tabular-nums text-xs font-medium text-muted-foreground">
+                    {Math.floor(recordSecs / 60)}:{String(recordSecs % 60).padStart(2, "0")}
+                  </span>
+                </div>
                 <button
                   type="button"
                   onClick={toggleMic}
-                  disabled={!micSupported || transcribing}
-                  className={`grid h-9 w-9 place-items-center rounded-xl border transition ${
-                    listening
-                      ? "animate-pulse border-destructive bg-destructive text-destructive-foreground"
-                      : "border-border bg-background text-foreground hover:border-ring disabled:opacity-40"
-                  }`}
-                  aria-label="Voice input"
-                  title={
-                    !micSupported
-                      ? "Not supported in this browser"
-                      : transcribing
-                        ? "Transcribing…"
-                        : listening
-                          ? "Stop recording"
-                          : "Voice input"
-                  }
+                  className="grid h-11 w-11 shrink-0 animate-pulse place-items-center rounded-full bg-destructive text-destructive-foreground shadow-glow"
+                  aria-label={T.voiceStop}
+                  title={T.voiceStop}
                 >
-                  {listening ? <MicOff className="h-4 w-4" /> : <Mic className="h-4 w-4" />}
-                </button>
-                <button
-                  type="submit"
-                  disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
-                  className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                  aria-label="Send message"
-                >
-                  <Send className="h-4 w-4" />
+                  <Square className="h-4 w-4 fill-current" />
                 </button>
               </div>
-            </form>
+            ) : (
+              <form
+                onSubmit={send}
+                className="group relative flex items-end gap-2 rounded-2xl border border-border bg-[var(--surface-elevated)] p-2 shadow-elegant transition focus-within:border-ring focus-within:shadow-glow"
+              >
+                <textarea
+                  ref={textareaRef}
+                  value={input}
+                  onChange={(e) => setInput(e.target.value)}
+                  onKeyDown={(e) => {
+                    if (e.key === "Enter" && !e.shiftKey) {
+                      e.preventDefault();
+                      send(e as unknown as FormEvent);
+                    }
+                  }}
+                  rows={1}
+                  placeholder={transcribing ? "Transcribing…" : T.inputPlaceholder}
+                  disabled={transcribing}
+                  className="max-h-[200px] min-h-[40px] flex-1 resize-none bg-transparent px-3 py-2 text-[15px] placeholder:text-muted-foreground/70 focus:outline-none disabled:opacity-70"
+                />
+                <div className="flex items-center gap-1.5 pr-1 pb-1">
+                  <button
+                    type="button"
+                    onClick={toggleMic}
+                    disabled={!micSupported || transcribing}
+                    className="grid h-9 w-9 place-items-center rounded-full border border-border bg-background text-foreground transition hover:border-ring disabled:opacity-40"
+                    aria-label="Voice input"
+                    title={
+                      !micSupported
+                        ? "Not supported in this browser"
+                        : transcribing
+                          ? "Transcribing…"
+                          : "Voice input"
+                    }
+                  >
+                    <Mic className="h-4 w-4" />
+                  </button>
+                  <button
+                    type="submit"
+                    disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
+                    className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                    aria-label="Send message"
+                  >
+                    <Send className="h-4 w-4" />
+                  </button>
+                </div>
+              </form>
+            )}
             <p className="mt-2 text-center text-[11px] text-muted-foreground">
-              {T.footerNote}
+              Made with 💖 by{" "}
+              <a
+                href={T.footerAuthorUrl}
+                target="_blank"
+                rel="noopener noreferrer"
+                className="underline underline-offset-2 hover:text-foreground"
+              >
+                {T.footerAuthorLabel}
+              </a>
             </p>
           </div>
         </div>
@@ -1023,6 +1420,33 @@ function ChatPage() {
             <p className="mt-3 text-center text-[10px] text-muted-foreground">
               Rampremi never stores chats. Your summary is generated by the selected model on demand.
             </p>
+          </div>
+        </div>
+      )}
+
+      {showSlow && (
+        <div className="fixed inset-0 z-50 flex items-center justify-center bg-black/60 backdrop-blur-sm p-4">
+          <div className="w-full max-w-sm rounded-2xl border border-border bg-[var(--surface-elevated)] p-5 shadow-glow">
+            <div className="mb-2 flex items-center gap-2">
+              <Zap className="h-4 w-4 text-accent" />
+              <h2 className="text-display text-base font-semibold">{T.slowModelTitle}</h2>
+            </div>
+            <p className="mb-4 text-sm text-muted-foreground">{T.slowModelBody}</p>
+            <div className="flex gap-2">
+              <button
+                onClick={() => setShowSlow(false)}
+                className="flex-1 rounded-lg border border-border bg-background px-3 py-2 text-sm font-medium hover:border-ring"
+              >
+                {T.slowModelCancel}
+              </button>
+              <button
+                onClick={switchToFastest}
+                disabled={slowSwitching}
+                className="flex-1 rounded-lg bg-gradient-accent px-3 py-2 text-sm font-medium text-primary-foreground shadow-glow hover:brightness-110 disabled:opacity-60"
+              >
+                {T.slowModelConfirm}
+              </button>
+            </div>
           </div>
         </div>
       )}
