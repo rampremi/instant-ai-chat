@@ -1371,6 +1371,40 @@ function ChatPage() {
                 </span>
               </div>
             )}
+            {(loading || summaryBusy) && dinoOffered && !dinoOpen && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-[var(--surface-elevated)] px-3 py-2 shadow-elegant">
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span className="truncate text-muted-foreground">
+                    Taking a moment — play Dino while you wait?
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDinoOffered(false)}
+                    className="rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDinoOffered(false);
+                      setDinoOpen(true);
+                    }}
+                    className="rounded-md bg-gradient-accent px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-glow hover:brightness-110"
+                  >
+                    Play
+                  </button>
+                </div>
+              </div>
+            )}
+            {dinoOpen && (
+              <div className="mb-2">
+                <DinoGame onClose={() => setDinoOpen(false)} />
+              </div>
+            )}
             {listening ? (
               <div className="flex items-center gap-2 rounded-2xl border border-destructive/50 bg-[var(--surface-elevated)] p-2 pl-3 shadow-glow">
                 <button
@@ -1449,14 +1483,26 @@ function ChatPage() {
                   >
                     <Mic className="h-4 w-4" />
                   </button>
-                  <button
-                    type="submit"
-                    disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
-                    className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                    aria-label="Send message"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
+                  {loading ? (
+                    <button
+                      type="button"
+                      onClick={stopGeneration}
+                      className="grid h-9 w-9 place-items-center rounded-xl bg-destructive text-destructive-foreground shadow-glow transition hover:brightness-110"
+                      aria-label="Stop generating"
+                      title="Stop generating"
+                    >
+                      <Square className="h-4 w-4 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!input.trim() || !model || cooldownRemaining > 0}
+                      className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                      aria-label="Send message"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </form>
             )}
