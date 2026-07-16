@@ -19,12 +19,16 @@ import {
   Copy,
   User,
   Square,
+  Pencil,
+  Check,
+  Gamepad2,
 } from "lucide-react";
 import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
+import { DinoGame } from "@/components/DinoGame";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -35,6 +39,7 @@ type Msg = {
   content: string;
   model?: string;
   streaming?: boolean;
+  stopped?: boolean;
 };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
