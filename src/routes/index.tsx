@@ -19,12 +19,16 @@ import {
   Copy,
   User,
   Square,
+  Pencil,
+  Check,
+  Gamepad2,
 } from "lucide-react";
 import logoAsset from "@/assets/rpbot.jpeg.asset.json";
 import { siteContent as T } from "../../config/site-content";
 import ReactMarkdown from "react-markdown";
 import remarkGfm from "remark-gfm";
 import rehypeRaw from "rehype-raw";
+import { DinoGame } from "@/components/DinoGame";
 
 export const Route = createFileRoute("/")({
   component: ChatPage,
@@ -35,6 +39,7 @@ type Msg = {
   content: string;
   model?: string;
   streaming?: boolean;
+  stopped?: boolean;
 };
 
 const FALLBACK_MODEL = "meta/llama-3.3-70b-instruct";
@@ -127,6 +132,30 @@ function normalizeBreaks(src: string): string {
   return src.replace(/<\s*br\s*\/?\s*>/gi, "<br />");
 }
 
+// Strip common markdown syntax so a copy button yields plain, readable text.
+function stripMarkdown(md: string): string {
+  let s = md;
+  s = s.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_m, c) => c);
+  s = s.replace(/`([^`]+)`/g, "$1");
+  s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1");
+  s = s.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+  s = s.replace(/^\s{0,3}>\s?/gm, "");
+  s = s.replace(/^\s*[-*+]\s+/gm, "");
+  s = s.replace(/^\s*\d+\.\s+/gm, "");
+  s = s.replace(/\*\*(.+?)\*\*/g, "$1");
+  s = s.replace(/__(.+?)__/g, "$1");
+  s = s.replace(/\*(.+?)\*/g, "$1");
+  s = s.replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1$2");
+  s = s.replace(/~~(.+?)~~/g, "$1");
+  s = s.replace(/<br\s*\/?\s*>/gi, "\n");
+  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  s = s.replace(/\|/g, " ");
+  s = s.replace(/^\s*[-:]{2,}\s*$/gm, "");
+  s = s.replace(/\n{3,}/g, "\n\n");
+  return s.trim();
+}
+
 function ChatPage() {
   const { theme, toggle } = useTheme();
   const [models, setModels] = useState<string[]>([]);
@@ -176,6 +205,17 @@ function ChatPage() {
   const [showSlow, setShowSlow] = useState(false);
   const [slowSwitching, setSlowSwitching] = useState(false);
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userStoppedRef = useRef(false);
+
+  // Dino wait-game state
+  const [dinoOffered, setDinoOffered] = useState(false);
+  const [dinoOpen, setDinoOpen] = useState(false);
+  const dinoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Edit-message state
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
@@ -627,29 +667,35 @@ function ChatPage() {
     slowTimerRef.current = null;
   };
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text || loading || !model) return;
-    if (cooldownEnd > Date.now()) return;
+  const clearDinoTimer = () => {
+    if (dinoTimerRef.current) clearTimeout(dinoTimerRef.current);
+    dinoTimerRef.current = null;
+  };
+
+  const startDinoWatch = () => {
+    clearDinoTimer();
+    dinoTimerRef.current = setTimeout(() => {
+      setDinoOffered(true);
+    }, 15000);
+  };
+
+  const runGeneration = async (baseConvo: Msg[], originalUserText: string) => {
     setError(null);
-    const userMsg: Msg = { role: "user", content: text };
     const placeholder: Msg = {
       role: "assistant",
       content: "",
       model,
       streaming: true,
     };
-    const baseConvo: Msg[] = [...messages, userMsg];
     setMessages([...baseConvo, placeholder]);
-    setInput("");
     setLoading(true);
+    userStoppedRef.current = false;
 
-    // If no first token in 15s, offer to switch to the fastest model.
     clearSlowTimer();
     slowTimerRef.current = setTimeout(() => {
       if (models.length > 0 && models[0] !== model) setShowSlow(true);
     }, 15000);
+    startDinoWatch();
 
     let usedModel = model;
     let assistantText = "";
@@ -658,9 +704,8 @@ function ChatPage() {
       let result = await streamOnce(convo, model, () => clearSlowTimer());
       usedModel = result.model;
       assistantText = result.text;
-      // Auto-continue on length-based truncation, up to 3 times.
       let attempts = 0;
-      while (result.finish === "length" && attempts < 3) {
+      while (!userStoppedRef.current && result.finish === "length" && attempts < 3) {
         attempts += 1;
         convo = [
           ...baseConvo,
@@ -675,7 +720,6 @@ function ChatPage() {
         assistantText += result.text;
         usedModel = result.model;
       }
-      // Finalize the assistant message (drop streaming flag).
       setMessages((prev) => {
         const copy = prev.slice();
         for (let i = copy.length - 1; i >= 0; i--) {
@@ -686,22 +730,83 @@ function ChatPage() {
         }
         return copy;
       });
-      // Cooldown fallback if header not set.
       if (cooldownEnd <= Date.now() && !isAdmin) {
         setCooldownEnd(Date.now() + currentCooldownS * 1000);
         setNowTs(Date.now());
       }
     } catch (err: any) {
-      if (err?.name !== "AbortError") {
+      const aborted = err?.name === "AbortError" || userStoppedRef.current;
+      if (aborted) {
+        setMessages((prev) => {
+          const copy = prev.slice();
+          for (let i = copy.length - 1; i >= 0; i--) {
+            if (copy[i].role === "assistant" && copy[i].streaming) {
+              copy[i] = {
+                ...copy[i],
+                streaming: false,
+                stopped: true,
+                model: usedModel,
+              };
+              break;
+            }
+          }
+          return copy;
+        });
+      } else {
         console.error("[chat] stream error:", err);
         setError(T.errorGeneric);
+        // Roll back the placeholder + user message so retry is clean.
+        setMessages(baseConvo.slice(0, -1));
+        setInput(originalUserText);
       }
-      // Roll back placeholder + user message so they can retry.
-      setMessages(messages);
-      setInput(text);
     } finally {
       clearSlowTimer();
+      clearDinoTimer();
+      setDinoOffered(false);
+      setDinoOpen(false);
       setLoading(false);
+      abortRef.current = null;
+    }
+  };
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || loading || !model) return;
+    if (cooldownEnd > Date.now()) return;
+    const userMsg: Msg = { role: "user", content: text };
+    setInput("");
+    await runGeneration([...messages, userMsg], text);
+  };
+
+  const stopGeneration = () => {
+    userStoppedRef.current = true;
+    try {
+      abortRef.current?.abort();
+    } catch {}
+  };
+
+  const startEditUser = (i: number) => {
+    if (loading) return;
+    setEditingIdx(i);
+    setEditDraft(messages[i]?.content ?? "");
+  };
+
+  const submitEditRegenerate = async () => {
+    const text = editDraft.trim();
+    if (!text || loading) return;
+    setEditingIdx(null);
+    const newUser: Msg = { role: "user", content: text };
+    await runGeneration([...messages, newUser], text);
+  };
+
+  const copyClean = async (idx: number, content: string) => {
+    try {
+      await navigator.clipboard.writeText(stripMarkdown(content));
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx((v) => (v === idx ? null : v)), 1500);
+    } catch {
+      setError(T.errorGeneric);
     }
   };
 
@@ -812,19 +917,22 @@ function ChatPage() {
     setSummaryBusy(true);
     setSummaryError(null);
     setSummaryOk(false);
+    startDinoWatch();
     try {
       const summaryPrompt =
-        "Summarize the conversation so far into a compact, self-contained note (goals, key facts, decisions, and any pending questions). Format it so it can be pasted at the start of a future chat to seamlessly continue where we left off. Use plain text.";
+        "Summarize this conversation in <=180 words as compact plain text: goals, key facts, decisions, pending questions. No markdown. Output only the summary.";
+      const fastest = models[0] || model;
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model,
+          model: fastest,
           messages: [
             ...messages.filter((m) => m.role !== "system"),
             { role: "user", content: summaryPrompt },
           ],
           proPassword: proPassword ?? undefined,
+          stream: false,
         }),
       });
       const data = (await res.json()) as { content?: string; error?: string };
@@ -833,13 +941,15 @@ function ChatPage() {
         setSummaryError(T.errorGeneric);
         return;
       }
-      const header = `Rampremi conversation summary (model: ${model})\n\n`;
-      await navigator.clipboard.writeText(header + data.content);
+      await navigator.clipboard.writeText(stripMarkdown(data.content));
       setSummaryOk(true);
     } catch (err) {
       console.error("[summary] error:", err);
       setSummaryError(T.errorGeneric);
     } finally {
+      clearDinoTimer();
+      setDinoOffered(false);
+      setDinoOpen(false);
       setSummaryBusy(false);
     }
   };
@@ -1109,9 +1219,53 @@ function ChatPage() {
                       );
                     })()
                   ) : m.role === "user" ? (
-                    <div key={i} className="flex items-start justify-end gap-3">
-                      <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
-                        {m.content}
+                    <div key={i} className="group flex items-start justify-end gap-3">
+                      <div className="flex max-w-[85%] flex-col items-end">
+                        {editingIdx === i ? (
+                          <div className="w-full rounded-2xl border border-ring bg-[var(--surface-elevated)] p-2 shadow-glow">
+                            <textarea
+                              value={editDraft}
+                              onChange={(e) => setEditDraft(e.target.value)}
+                              rows={3}
+                              className="w-full resize-none bg-transparent px-2 py-1 text-sm focus:outline-none"
+                              autoFocus
+                            />
+                            <div className="mt-1 flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingIdx(null)}
+                                className="rounded-md border border-border bg-background px-2 py-1 text-xs hover:border-ring"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={submitEditRegenerate}
+                                disabled={!editDraft.trim() || loading}
+                                className="rounded-md bg-gradient-accent px-2 py-1 text-xs font-medium text-primary-foreground shadow-glow disabled:opacity-50"
+                              >
+                                Save &amp; regenerate
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
+                              {m.content}
+                            </div>
+                            {!loading && (
+                              <button
+                                type="button"
+                                onClick={() => startEditUser(i)}
+                                className="mt-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground/70 opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:text-foreground"
+                                aria-label="Edit message"
+                                title="Edit &amp; regenerate"
+                              >
+                                <Pencil className="h-3 w-3" /> Edit
+                              </button>
+                            )}
+                          </>
+                        )}
                       </div>
                       <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-border bg-[var(--surface-elevated)] text-muted-foreground">
                         <User className="h-4 w-4" />
@@ -1145,17 +1299,43 @@ function ChatPage() {
                             <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-foreground/60 align-middle" />
                           )}
                         </div>
-                        {m.model && !m.streaming && (
-                          <div
-                            className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70"
-                            title={m.model}
-                          >
-                            {tierFor(m.model) === "viral"
-                              ? "🔥 "
-                              : tierFor(m.model) === "fast"
-                                ? "⚡ "
-                                : ""}
-                            {prettyModel(m.model)}
+                        {!m.streaming && m.content && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            {m.model && (
+                              <span
+                                className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70"
+                                title={m.model}
+                              >
+                                {tierFor(m.model) === "viral"
+                                  ? "🔥 "
+                                  : tierFor(m.model) === "fast"
+                                    ? "⚡ "
+                                    : ""}
+                                {prettyModel(m.model)}
+                              </span>
+                            )}
+                            {m.stopped && (
+                              <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                                Stopped
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => copyClean(i, m.content)}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-ring hover:text-foreground"
+                              title="Copy clean text"
+                              aria-label="Copy clean text"
+                            >
+                              {copiedIdx === i ? (
+                                <>
+                                  <Check className="h-3 w-3" /> Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" /> Copy clean text
+                                </>
+                              )}
+                            </button>
                           </div>
                         )}
                       </div>
@@ -1189,6 +1369,40 @@ function ChatPage() {
                   <span className="inline-block h-1.5 w-1.5 animate-pulse rounded-full bg-accent" />
                   {T.cooldownPrefix} {cooldownRemaining}s
                 </span>
+              </div>
+            )}
+            {(loading || summaryBusy) && dinoOffered && !dinoOpen && (
+              <div className="mb-2 flex items-center justify-between gap-2 rounded-xl border border-border bg-[var(--surface-elevated)] px-3 py-2 shadow-elegant">
+                <div className="flex min-w-0 items-center gap-2 text-xs">
+                  <Gamepad2 className="h-3.5 w-3.5 shrink-0 text-accent" />
+                  <span className="truncate text-muted-foreground">
+                    Taking a moment — play Dino while you wait?
+                  </span>
+                </div>
+                <div className="flex shrink-0 items-center gap-1.5">
+                  <button
+                    type="button"
+                    onClick={() => setDinoOffered(false)}
+                    className="rounded-md px-2 py-1 text-[11px] text-muted-foreground hover:text-foreground"
+                  >
+                    Dismiss
+                  </button>
+                  <button
+                    type="button"
+                    onClick={() => {
+                      setDinoOffered(false);
+                      setDinoOpen(true);
+                    }}
+                    className="rounded-md bg-gradient-accent px-2.5 py-1 text-[11px] font-medium text-primary-foreground shadow-glow hover:brightness-110"
+                  >
+                    Play
+                  </button>
+                </div>
+              </div>
+            )}
+            {dinoOpen && (
+              <div className="mb-2">
+                <DinoGame onClose={() => setDinoOpen(false)} />
               </div>
             )}
             {listening ? (
@@ -1269,14 +1483,26 @@ function ChatPage() {
                   >
                     <Mic className="h-4 w-4" />
                   </button>
-                  <button
-                    type="submit"
-                    disabled={loading || !input.trim() || !model || cooldownRemaining > 0}
-                    className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
-                    aria-label="Send message"
-                  >
-                    <Send className="h-4 w-4" />
-                  </button>
+                  {loading ? (
+                    <button
+                      type="button"
+                      onClick={stopGeneration}
+                      className="grid h-9 w-9 place-items-center rounded-xl bg-destructive text-destructive-foreground shadow-glow transition hover:brightness-110"
+                      aria-label="Stop generating"
+                      title="Stop generating"
+                    >
+                      <Square className="h-4 w-4 fill-current" />
+                    </button>
+                  ) : (
+                    <button
+                      type="submit"
+                      disabled={!input.trim() || !model || cooldownRemaining > 0}
+                      className="grid h-9 w-9 place-items-center rounded-xl bg-gradient-accent text-primary-foreground shadow-glow transition hover:brightness-110 disabled:cursor-not-allowed disabled:opacity-40 disabled:shadow-none"
+                      aria-label="Send message"
+                    >
+                      <Send className="h-4 w-4" />
+                    </button>
+                  )}
                 </div>
               </form>
             )}
