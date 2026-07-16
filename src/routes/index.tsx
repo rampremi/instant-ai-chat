@@ -1219,9 +1219,53 @@ function ChatPage() {
                       );
                     })()
                   ) : m.role === "user" ? (
-                    <div key={i} className="flex items-start justify-end gap-3">
-                      <div className="max-w-[85%] rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
-                        {m.content}
+                    <div key={i} className="group flex items-start justify-end gap-3">
+                      <div className="flex max-w-[85%] flex-col items-end">
+                        {editingIdx === i ? (
+                          <div className="w-full rounded-2xl border border-ring bg-[var(--surface-elevated)] p-2 shadow-glow">
+                            <textarea
+                              value={editDraft}
+                              onChange={(e) => setEditDraft(e.target.value)}
+                              rows={3}
+                              className="w-full resize-none bg-transparent px-2 py-1 text-sm focus:outline-none"
+                              autoFocus
+                            />
+                            <div className="mt-1 flex justify-end gap-1.5">
+                              <button
+                                type="button"
+                                onClick={() => setEditingIdx(null)}
+                                className="rounded-md border border-border bg-background px-2 py-1 text-xs hover:border-ring"
+                              >
+                                Cancel
+                              </button>
+                              <button
+                                type="button"
+                                onClick={submitEditRegenerate}
+                                disabled={!editDraft.trim() || loading}
+                                className="rounded-md bg-gradient-accent px-2 py-1 text-xs font-medium text-primary-foreground shadow-glow disabled:opacity-50"
+                              >
+                                Save &amp; regenerate
+                              </button>
+                            </div>
+                          </div>
+                        ) : (
+                          <>
+                            <div className="rounded-2xl rounded-tr-md bg-primary px-4 py-2.5 text-sm text-primary-foreground shadow-elegant">
+                              {m.content}
+                            </div>
+                            {!loading && (
+                              <button
+                                type="button"
+                                onClick={() => startEditUser(i)}
+                                className="mt-1 inline-flex items-center gap-1 rounded-md px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground/70 opacity-0 transition group-hover:opacity-100 focus:opacity-100 hover:text-foreground"
+                                aria-label="Edit message"
+                                title="Edit &amp; regenerate"
+                              >
+                                <Pencil className="h-3 w-3" /> Edit
+                              </button>
+                            )}
+                          </>
+                        )}
                       </div>
                       <div className="mt-0.5 grid h-7 w-7 shrink-0 place-items-center rounded-lg border border-border bg-[var(--surface-elevated)] text-muted-foreground">
                         <User className="h-4 w-4" />
@@ -1255,17 +1299,43 @@ function ChatPage() {
                             <span className="ml-0.5 inline-block h-4 w-[2px] translate-y-0.5 animate-pulse bg-foreground/60 align-middle" />
                           )}
                         </div>
-                        {m.model && !m.streaming && (
-                          <div
-                            className="mt-1.5 text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70"
-                            title={m.model}
-                          >
-                            {tierFor(m.model) === "viral"
-                              ? "🔥 "
-                              : tierFor(m.model) === "fast"
-                                ? "⚡ "
-                                : ""}
-                            {prettyModel(m.model)}
+                        {!m.streaming && m.content && (
+                          <div className="mt-1.5 flex flex-wrap items-center gap-2">
+                            {m.model && (
+                              <span
+                                className="text-[10px] uppercase tracking-[0.14em] text-muted-foreground/70"
+                                title={m.model}
+                              >
+                                {tierFor(m.model) === "viral"
+                                  ? "🔥 "
+                                  : tierFor(m.model) === "fast"
+                                    ? "⚡ "
+                                    : ""}
+                                {prettyModel(m.model)}
+                              </span>
+                            )}
+                            {m.stopped && (
+                              <span className="rounded-full border border-border px-1.5 py-0.5 text-[10px] uppercase tracking-wider text-muted-foreground/70">
+                                Stopped
+                              </span>
+                            )}
+                            <button
+                              type="button"
+                              onClick={() => copyClean(i, m.content)}
+                              className="inline-flex items-center gap-1 rounded-md border border-border bg-background px-1.5 py-0.5 text-[10px] font-medium text-muted-foreground hover:border-ring hover:text-foreground"
+                              title="Copy clean text"
+                              aria-label="Copy clean text"
+                            >
+                              {copiedIdx === i ? (
+                                <>
+                                  <Check className="h-3 w-3" /> Copied
+                                </>
+                              ) : (
+                                <>
+                                  <Copy className="h-3 w-3" /> Copy clean text
+                                </>
+                              )}
+                            </button>
                           </div>
                         )}
                       </div>
