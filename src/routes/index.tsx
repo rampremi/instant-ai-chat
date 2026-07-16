@@ -917,19 +917,22 @@ function ChatPage() {
     setSummaryBusy(true);
     setSummaryError(null);
     setSummaryOk(false);
+    startDinoWatch();
     try {
       const summaryPrompt =
-        "Summarize the conversation so far into a compact, self-contained note (goals, key facts, decisions, and any pending questions). Format it so it can be pasted at the start of a future chat to seamlessly continue where we left off. Use plain text.";
+        "Summarize this conversation in <=180 words as compact plain text: goals, key facts, decisions, pending questions. No markdown. Output only the summary.";
+      const fastest = models[0] || model;
       const res = await fetch("/api/chat", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({
-          model,
+          model: fastest,
           messages: [
             ...messages.filter((m) => m.role !== "system"),
             { role: "user", content: summaryPrompt },
           ],
           proPassword: proPassword ?? undefined,
+          stream: false,
         }),
       });
       const data = (await res.json()) as { content?: string; error?: string };
@@ -938,13 +941,15 @@ function ChatPage() {
         setSummaryError(T.errorGeneric);
         return;
       }
-      const header = `Rampremi conversation summary (model: ${model})\n\n`;
-      await navigator.clipboard.writeText(header + data.content);
+      await navigator.clipboard.writeText(stripMarkdown(data.content));
       setSummaryOk(true);
     } catch (err) {
       console.error("[summary] error:", err);
       setSummaryError(T.errorGeneric);
     } finally {
+      clearDinoTimer();
+      setDinoOffered(false);
+      setDinoOpen(false);
       setSummaryBusy(false);
     }
   };
