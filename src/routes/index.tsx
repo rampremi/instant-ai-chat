@@ -205,6 +205,17 @@ function ChatPage() {
   const [showSlow, setShowSlow] = useState(false);
   const [slowSwitching, setSlowSwitching] = useState(false);
   const slowTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+  const userStoppedRef = useRef(false);
+
+  // Dino wait-game state
+  const [dinoOffered, setDinoOffered] = useState(false);
+  const [dinoOpen, setDinoOpen] = useState(false);
+  const dinoTimerRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+
+  // Edit-message state
+  const [editingIdx, setEditingIdx] = useState<number | null>(null);
+  const [editDraft, setEditDraft] = useState("");
+  const [copiedIdx, setCopiedIdx] = useState<number | null>(null);
 
   // Restore pro session + show gate on first visit of the session.
   useEffect(() => {
