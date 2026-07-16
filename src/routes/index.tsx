@@ -667,29 +667,35 @@ function ChatPage() {
     slowTimerRef.current = null;
   };
 
-  const send = async (e: FormEvent) => {
-    e.preventDefault();
-    const text = input.trim();
-    if (!text || loading || !model) return;
-    if (cooldownEnd > Date.now()) return;
+  const clearDinoTimer = () => {
+    if (dinoTimerRef.current) clearTimeout(dinoTimerRef.current);
+    dinoTimerRef.current = null;
+  };
+
+  const startDinoWatch = () => {
+    clearDinoTimer();
+    dinoTimerRef.current = setTimeout(() => {
+      setDinoOffered(true);
+    }, 15000);
+  };
+
+  const runGeneration = async (baseConvo: Msg[], originalUserText: string) => {
     setError(null);
-    const userMsg: Msg = { role: "user", content: text };
     const placeholder: Msg = {
       role: "assistant",
       content: "",
       model,
       streaming: true,
     };
-    const baseConvo: Msg[] = [...messages, userMsg];
     setMessages([...baseConvo, placeholder]);
-    setInput("");
     setLoading(true);
+    userStoppedRef.current = false;
 
-    // If no first token in 15s, offer to switch to the fastest model.
     clearSlowTimer();
     slowTimerRef.current = setTimeout(() => {
       if (models.length > 0 && models[0] !== model) setShowSlow(true);
     }, 15000);
+    startDinoWatch();
 
     let usedModel = model;
     let assistantText = "";
@@ -698,9 +704,8 @@ function ChatPage() {
       let result = await streamOnce(convo, model, () => clearSlowTimer());
       usedModel = result.model;
       assistantText = result.text;
-      // Auto-continue on length-based truncation, up to 3 times.
       let attempts = 0;
-      while (result.finish === "length" && attempts < 3) {
+      while (!userStoppedRef.current && result.finish === "length" && attempts < 3) {
         attempts += 1;
         convo = [
           ...baseConvo,
@@ -715,7 +720,6 @@ function ChatPage() {
         assistantText += result.text;
         usedModel = result.model;
       }
-      // Finalize the assistant message (drop streaming flag).
       setMessages((prev) => {
         const copy = prev.slice();
         for (let i = copy.length - 1; i >= 0; i--) {
@@ -726,22 +730,83 @@ function ChatPage() {
         }
         return copy;
       });
-      // Cooldown fallback if header not set.
       if (cooldownEnd <= Date.now() && !isAdmin) {
         setCooldownEnd(Date.now() + currentCooldownS * 1000);
         setNowTs(Date.now());
       }
     } catch (err: any) {
-      if (err?.name !== "AbortError") {
+      const aborted = err?.name === "AbortError" || userStoppedRef.current;
+      if (aborted) {
+        setMessages((prev) => {
+          const copy = prev.slice();
+          for (let i = copy.length - 1; i >= 0; i--) {
+            if (copy[i].role === "assistant" && copy[i].streaming) {
+              copy[i] = {
+                ...copy[i],
+                streaming: false,
+                stopped: true,
+                model: usedModel,
+              };
+              break;
+            }
+          }
+          return copy;
+        });
+      } else {
         console.error("[chat] stream error:", err);
         setError(T.errorGeneric);
+        // Roll back the placeholder + user message so retry is clean.
+        setMessages(baseConvo.slice(0, -1));
+        setInput(originalUserText);
       }
-      // Roll back placeholder + user message so they can retry.
-      setMessages(messages);
-      setInput(text);
     } finally {
       clearSlowTimer();
+      clearDinoTimer();
+      setDinoOffered(false);
+      setDinoOpen(false);
       setLoading(false);
+      abortRef.current = null;
+    }
+  };
+
+  const send = async (e: FormEvent) => {
+    e.preventDefault();
+    const text = input.trim();
+    if (!text || loading || !model) return;
+    if (cooldownEnd > Date.now()) return;
+    const userMsg: Msg = { role: "user", content: text };
+    setInput("");
+    await runGeneration([...messages, userMsg], text);
+  };
+
+  const stopGeneration = () => {
+    userStoppedRef.current = true;
+    try {
+      abortRef.current?.abort();
+    } catch {}
+  };
+
+  const startEditUser = (i: number) => {
+    if (loading) return;
+    setEditingIdx(i);
+    setEditDraft(messages[i]?.content ?? "");
+  };
+
+  const submitEditRegenerate = async () => {
+    const text = editDraft.trim();
+    if (!text || loading) return;
+    setEditingIdx(null);
+    const newUser: Msg = { role: "user", content: text };
+    await runGeneration([...messages, newUser], text);
+  };
+
+  const copyClean = async (idx: number, content: string) => {
+    try {
+      await navigator.clipboard.writeText(stripMarkdown(content));
+      setCopiedIdx(idx);
+      setTimeout(() => setCopiedIdx((v) => (v === idx ? null : v)), 1500);
+    } catch {
+      setError(T.errorGeneric);
     }
   };
 
