@@ -132,6 +132,30 @@ function normalizeBreaks(src: string): string {
   return src.replace(/<\s*br\s*\/?\s*>/gi, "<br />");
 }
 
+// Strip common markdown syntax so a copy button yields plain, readable text.
+function stripMarkdown(md: string): string {
+  let s = md;
+  s = s.replace(/```[a-zA-Z0-9_-]*\n?([\s\S]*?)```/g, (_m, c) => c);
+  s = s.replace(/`([^`]+)`/g, "$1");
+  s = s.replace(/!\[([^\]]*)\]\([^)]+\)/g, "$1");
+  s = s.replace(/\[([^\]]+)\]\(([^)]+)\)/g, "$1");
+  s = s.replace(/^\s{0,3}#{1,6}\s+/gm, "");
+  s = s.replace(/^\s{0,3}>\s?/gm, "");
+  s = s.replace(/^\s*[-*+]\s+/gm, "");
+  s = s.replace(/^\s*\d+\.\s+/gm, "");
+  s = s.replace(/\*\*(.+?)\*\*/g, "$1");
+  s = s.replace(/__(.+?)__/g, "$1");
+  s = s.replace(/\*(.+?)\*/g, "$1");
+  s = s.replace(/(^|\W)_([^_\n]+)_(?=\W|$)/g, "$1$2");
+  s = s.replace(/~~(.+?)~~/g, "$1");
+  s = s.replace(/<br\s*\/?\s*>/gi, "\n");
+  s = s.replace(/<\/?[a-zA-Z][^>]*>/g, "");
+  s = s.replace(/\|/g, " ");
+  s = s.replace(/^\s*[-:]{2,}\s*$/gm, "");
+  s = s.replace(/\n{3,}/g, "\n\n");
+  return s.trim();
+}
+
 function ChatPage() {
   const { theme, toggle } = useTheme();
   const [models, setModels] = useState<string[]>([]);
